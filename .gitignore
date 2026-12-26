@@ -1,0 +1,22 @@
+# Build artifacts
+host/bin/
+host/obj/
+host-tests/bin/
+host-tests/obj/
+publish/
+ui/dist/
+
+# IDE & OS
+.vs/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# Local agent / planning scratch
+.superpowers/
+docs/superpowers/
+*.log
+*.bak.*
+backup-banners.json
