@@ -1,0 +1,141 @@
+:root {
+  --dock-bg: rgba(246, 249, 253, 0.72);
+  --dock-border: rgba(15, 23, 42, 0.12);
+  --dock-rim: rgba(255, 255, 255, 0.85);
+  --dock-ink: #0F172A;
+  --dock-dot: #007AFF;
+  --dock-div: rgba(15, 23, 42, 0.15);
+  --dock-tip-bg: rgba(15, 23, 42, 0.86);
+  --dock-tip-ink: #F8FAFC;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dock-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+}
+
+.dock-pill {
+  background: var(--dock-bg);
+  border: 1px solid var(--dock-border);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.20), 0 2px 6px rgba(15, 23, 42, 0.10), inset 0 1px 0 var(--dock-rim);
+  backdrop-filter: blur(24px) saturate(170%);
+  border-radius: 22px;
+  padding: 7px 11px 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 96vw;
+}
+
+.dock-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 48px;
+  height: 52px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  position: relative;
+  transition: transform 200ms cubic-bezier(0.22, 1.28, 0.36, 1);
+}
+
+.dock-item:hover {
+  transform: translateY(-9px) scale(1.18);
+  z-index: 4;
+}
+
+.dock-item:active {
+  transform: translateY(-4px) scale(1.06);
+}
+
+.dock-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.18));
+}
+
+.dock-icon img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.dock-monogram {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #38BDF8, #007AFF);
+  color: #FFFFFF;
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dock-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.dock-dot[data-active="true"] {
+  background: var(--dock-dot);
+  box-shadow: 0 0 6px var(--dock-dot);
+}
+
+.dock-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--dock-div);
+  margin: 0 2px;
+  align-self: center;
+}
+
+.dock-tooltip {
+  position: absolute;
+  bottom: 58px;
+  left: 50%;
+  transform: translateX(-50%) scale(0.92);
+  background: var(--dock-tip-bg);
+  color: var(--dock-tip-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 130ms ease, transform 130ms ease;
+}
+
+.dock-item:hover .dock-tooltip {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}

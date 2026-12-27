@@ -106,6 +106,8 @@ export async function bootWinDynamicIsland() {
     onMediaControl: (id, cmd) => bridge.mediaControl(id, cmd),
     onClearRecent: () => store.clearRecent(),
     onUpdateAppearance: (patch) => store.updateAppearance(patch),
+    onToggleModule: (key) => store.toggleModule(key),
+    onToggleDesktopWidget: (key) => store.toggleDesktopWidget(key),
     onResetAppearance: () => store.resetAppearance(),
     onSetLanguage: (lang) => {
       store.setLanguage(lang);
@@ -200,7 +202,16 @@ export async function bootWinDynamicIsland() {
     store.setTransparencyEnabled(Boolean(payload?.enabled));
   });
 
-  bridge.subscribe("host.openSettings", () => store.openDrawer(true));
+  bridge.subscribe("host.openSettings", (payload) => {
+    store.openDrawer(true);
+    if (payload?.section) store.setSettingsSection(payload.section);
+  });
+  bridge.subscribe("config.changed", (cfg) => {
+    if (cfg && typeof cfg === "object") {
+      store.hydrate({ config: cfg });
+      recomputeRunningApps();
+    }
+  });
   bridge.subscribe("host.toggleDrawer", () => store.toggleDrawer());
   bridge.subscribe("host.closeDrawer", () => store.closeDrawer());
   bridge.subscribe("host.toggleDnd", () => store.toggleDnd());

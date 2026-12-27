@@ -30,6 +30,24 @@ export const DEFAULT_CONFIG = Object.freeze({
     opacity: 96,
     scale: 1.0,
     idleLength: 1.0,
+    desktopMaterial: "pearl",
+  }),
+  modules: Object.freeze({
+    desktopCanvas: true,
+    topBar: true,
+    autoHideTopBar: true,
+    dock: true,
+    autoHideDock: true,
+    hideNativeDesktopIcons: true,
+    hideNativeTaskbar: true,
+  }),
+  desktop: Object.freeze({
+    showClock: true,
+    showCalendar: true,
+    folders: Object.freeze([]),
+  }),
+  dock: Object.freeze({
+    pinnedApps: Object.freeze([]),
   }),
   notifications: Object.freeze({
     primaryApps: Object.freeze(clonePrimaryApps(BUILTIN_NOTIF_PRESETS)),
@@ -120,6 +138,15 @@ export function normalizeConfig(raw) {
   const rawRun = src.runningApps && typeof src.runningApps === "object" ? src.runningApps : {};
   const rawCats = rawRun.categories && typeof rawRun.categories === "object" ? rawRun.categories : {};
   const rawUi = src.ui && typeof src.ui === "object" ? src.ui : {};
+  const rawMods = src.modules && typeof src.modules === "object" ? src.modules : {};
+  const rawDesk = src.desktop && typeof src.desktop === "object" ? src.desktop : {};
+  const rawDock = src.dock && typeof src.dock === "object" ? src.dock : {};
+  const desktopMaterial = Object.prototype.hasOwnProperty.call(
+    MATERIAL_PRESETS,
+    rawApp.desktopMaterial,
+  )
+    ? rawApp.desktopMaterial
+    : "pearl";
 
   const duration = Number(rawNotif.alertDurationMs);
   const alertDurationMs =
@@ -140,6 +167,28 @@ export function normalizeConfig(raw) {
       opacity: clampNum(rawApp.opacity, 35, 100, preset.defaultOpacity, 0),
       scale: clampNum(rawApp.scale, 0.85, 1.4, DEFAULT_CONFIG.appearance.scale, 2),
       idleLength: clampNum(rawApp.idleLength, 0.8, 1.8, DEFAULT_CONFIG.appearance.idleLength, 2),
+      desktopMaterial,
+    },
+    modules: {
+      desktopCanvas: typeof rawMods.desktopCanvas === "boolean" ? rawMods.desktopCanvas : true,
+      topBar: typeof rawMods.topBar === "boolean" ? rawMods.topBar : true,
+      autoHideTopBar: typeof rawMods.autoHideTopBar === "boolean" ? rawMods.autoHideTopBar : true,
+      dock: typeof rawMods.dock === "boolean" ? rawMods.dock : true,
+      autoHideDock: typeof rawMods.autoHideDock === "boolean" ? rawMods.autoHideDock : true,
+      hideNativeDesktopIcons:
+        typeof rawMods.hideNativeDesktopIcons === "boolean" ? rawMods.hideNativeDesktopIcons : true,
+      hideNativeTaskbar:
+        typeof rawMods.hideNativeTaskbar === "boolean" ? rawMods.hideNativeTaskbar : true,
+    },
+    desktop: {
+      showClock: typeof rawDesk.showClock === "boolean" ? rawDesk.showClock : true,
+      showCalendar: typeof rawDesk.showCalendar === "boolean" ? rawDesk.showCalendar : true,
+      folders: Array.isArray(rawDesk.folders) ? rawDesk.folders.filter((f) => f && f.id) : [],
+    },
+    dock: {
+      pinnedApps: Array.isArray(rawDock.pinnedApps)
+        ? rawDock.pinnedApps.filter((a) => a && a.targetPath)
+        : [],
     },
     notifications: {
       primaryApps: normalizePrimaryApps(rawNotif.primaryApps),
@@ -486,9 +535,32 @@ export function createIslandStore(options = {}) {
     },
 
     setSettingsSection(section) {
-      const valid = section === "notif" || section === "running" ? section : "appearance";
+      const valid =
+        section === "notif" || section === "running" || section === "modules"
+          ? section
+          : "appearance";
       if (settingsSection === valid) return;
       settingsSection = valid;
+      emit();
+    },
+
+    toggleModule(moduleKey) {
+      if (!(moduleKey in config.modules)) return;
+      config = normalizeConfig({
+        ...config,
+        modules: { ...config.modules, [moduleKey]: !config.modules[moduleKey] },
+      });
+      persistConfig();
+      emit();
+    },
+
+    toggleDesktopWidget(widgetKey) {
+      if (widgetKey !== "showClock" && widgetKey !== "showCalendar") return;
+      config = normalizeConfig({
+        ...config,
+        desktop: { ...config.desktop, [widgetKey]: !config.desktop[widgetKey] },
+      });
+      persistConfig();
       emit();
     },
 

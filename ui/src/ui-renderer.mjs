@@ -656,6 +656,72 @@ function buildSettingsRunningMarkup(snapshot) {
   `;
 }
 
+function buildSettingsModulesMarkup(snapshot) {
+  const locale = snapshot.locale;
+  const mods = snapshot.config.modules || {};
+  const desk = snapshot.config.desktop || {};
+  const desktopMat = snapshot.config.appearance.desktopMaterial || "pearl";
+
+  const moduleRows = [
+    ["desktopCanvas", "modDesktopCanvas", Boolean(mods.desktopCanvas), "toggle-module"],
+    ["showClock", "modShowClock", Boolean(desk.showClock), "toggle-desktop-widget"],
+    ["showCalendar", "modShowCalendar", Boolean(desk.showCalendar), "toggle-desktop-widget"],
+    ["topBar", "modTopBar", Boolean(mods.topBar), "toggle-module"],
+    ["autoHideTopBar", "modAutoHideTopBar", Boolean(mods.autoHideTopBar), "toggle-module"],
+    ["dock", "modDock", Boolean(mods.dock), "toggle-module"],
+    ["autoHideDock", "modAutoHideDock", Boolean(mods.autoHideDock), "toggle-module"],
+    ["hideNativeDesktopIcons", "modHideNativeIcons", Boolean(mods.hideNativeDesktopIcons), "toggle-module"],
+    ["hideNativeTaskbar", "modHideNativeTaskbar", Boolean(mods.hideNativeTaskbar), "toggle-module"],
+  ];
+
+  return `
+    <div class="island-tab-panel" data-settings-view="modules">
+      <div class="island-sec-label">${escapeHtml(t(locale, "desktopMaterialHeading"))}</div>
+      <div class="island-mat-grid">
+        ${Object.values(MATERIAL_PRESETS)
+          .map(
+            (m) => `
+              <button
+                type="button"
+                class="island-mat-btn"
+                data-action="set-desktop-material"
+                data-material="${m.id}"
+                aria-pressed="${desktopMat === m.id ? "true" : "false"}"
+              >
+                <span class="island-mat-name">${escapeHtml(t(locale, m.nameKey))}</span>
+                <span class="island-mat-hint">${escapeHtml(t(locale, m.hintKey))}</span>
+              </button>
+            `,
+          )
+          .join("")}
+      </div>
+      <div class="island-card-group">
+        ${moduleRows
+          .map(
+            ([key, labelKey, checked, action]) => `
+              <div class="island-row">
+                <span class="island-row-label">${escapeHtml(t(locale, labelKey))}</span>
+                <button
+                  type="button"
+                  class="island-switch"
+                  role="switch"
+                  aria-checked="${checked ? "true" : "false"}"
+                  aria-label="${escapeHtml(t(locale, labelKey))}"
+                  data-action="${action}"
+                  data-key="${key}"
+                  style="--switch-color: var(--island-focus)"
+                >
+                  <span class="island-switch-thumb" aria-hidden="true"></span>
+                </button>
+              </div>
+            `,
+          )
+          .join("")}
+      </div>
+    </div>
+  `;
+}
+
 export function buildDrawerMarkup(snapshot, options = {}) {
   const locale = snapshot.locale || "en-US";
   const now = options.now ?? Date.now();
@@ -672,7 +738,9 @@ export function buildDrawerMarkup(snapshot, options = {}) {
         ? buildSettingsNotifMarkup(snapshot, searchQuery)
         : sec === "running"
           ? buildSettingsRunningMarkup(snapshot)
-          : buildSettingsAppearanceMarkup(snapshot);
+          : sec === "modules"
+            ? buildSettingsModulesMarkup(snapshot)
+            : buildSettingsAppearanceMarkup(snapshot);
 
     return `
       <section
@@ -694,6 +762,7 @@ export function buildDrawerMarkup(snapshot, options = {}) {
         <div class="island-subtabs" role="tablist">
           ${[
             ["appearance", "secAppearance"],
+            ["modules", "secModules"],
             ["notif", "secNotifApps"],
             ["running", "secRunningApps"],
           ]
@@ -900,6 +969,12 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
       if (msg) handlers.onActivateMessage?.(msg);
     } else if (action === "set-material") {
       handlers.onUpdateAppearance?.({ material: target.dataset.material });
+    } else if (action === "set-desktop-material") {
+      handlers.onUpdateAppearance?.({ desktopMaterial: target.dataset.material });
+    } else if (action === "toggle-module") {
+      handlers.onToggleModule?.(target.dataset.key);
+    } else if (action === "toggle-desktop-widget") {
+      handlers.onToggleDesktopWidget?.(target.dataset.key);
     } else if (action === "set-swatch") {
       handlers.onUpdateAppearance?.({ tintHex: target.dataset.hex });
     } else if (action === "reset-appearance") {
@@ -1081,6 +1156,20 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
         cachedSlots.runningPicker = next;
         const listEl = rootEl.querySelector("#island-running-picker-list");
         if (listEl) listEl.innerHTML = next;
+      }
+      return;
+    }
+
+    if (sec === "modules") {
+      const desktopMat = snapshot.config.appearance.desktopMaterial || "pearl";
+      for (const btn of rootEl.querySelectorAll('[data-action="set-desktop-material"]')) {
+        btn.setAttribute("aria-pressed", btn.dataset.material === desktopMat ? "true" : "false");
+      }
+      for (const sw of rootEl.querySelectorAll('[data-action="toggle-module"]')) {
+        sw.setAttribute("aria-checked", snapshot.config.modules?.[sw.dataset.key] ? "true" : "false");
+      }
+      for (const sw of rootEl.querySelectorAll('[data-action="toggle-desktop-widget"]')) {
+        sw.setAttribute("aria-checked", snapshot.config.desktop?.[sw.dataset.key] ? "true" : "false");
       }
     }
   }
