@@ -24,12 +24,10 @@ public sealed class StateHub : ApplicationContext
     private readonly RunningAppsService _runningAppsService;
     private readonly FullscreenMonitorService _fullscreenService;
     private readonly MediaSessionService _mediaService;
-    private readonly SystemStatusService _systemStatusService;
     private readonly ShellVisibilityService _shellVisibility;
 
     private readonly IslandForm _islandForm;
     private readonly DesktopCanvasForm _desktopForm;
-    private readonly TopBarForm _topBarForm;
     private readonly DockForm _dockForm;
     private readonly TrayController _trayController;
 
@@ -40,7 +38,6 @@ public sealed class StateHub : ApplicationContext
     private volatile RunningAppsSnapshot _latestRunning;
     private volatile FullscreenState _latestFullscreen = new(false, false);
     private List<DockItemDto> _latestDockItems = new();
-    private long _topBarLastHoverTick;
     private long _dockLastHoverTick;
     private bool _disposing;
 
@@ -54,12 +51,10 @@ public sealed class StateHub : ApplicationContext
 
         _islandForm = new IslandForm();
         _desktopForm = new DesktopCanvasForm();
-        _topBarForm = new TopBarForm();
         _dockForm = new DockForm();
 
         RegisterHandleTracking(_islandForm);
         RegisterHandleTracking(_desktopForm);
-        RegisterHandleTracking(_topBarForm);
         RegisterHandleTracking(_dockForm);
 
         Func<HashSet<IntPtr>> ownHwnds = () => _ownHwndsSnapshot;
@@ -68,7 +63,6 @@ public sealed class StateHub : ApplicationContext
         _runningAppsService = new RunningAppsService(ownHwnds);
         _fullscreenService = new FullscreenMonitorService(ownHwnds);
         _mediaService = new MediaSessionService();
-        _systemStatusService = new SystemStatusService(ownHwnds);
         _latestRunning = _runningAppsService.CaptureSnapshot();
 
         var resolvedLocale = Localization.ResolveLocale(_configStore.ReadLanguagePreference(), _osLocale);
@@ -100,7 +94,7 @@ public sealed class StateHub : ApplicationContext
     private void RebuildOwnHwndsSnapshot()
     {
         var next = new HashSet<IntPtr>();
-        foreach (var f in new Form[] { _islandForm, _desktopForm, _topBarForm, _dockForm })
+        foreach (var f in new Form[] { _islandForm, _desktopForm, _dockForm })
         {
             if (!f.IsDisposed && f.IsHandleCreated) next.Add(f.Handle);
         }
@@ -115,12 +109,6 @@ public sealed class StateHub : ApplicationContext
             _islandForm.PostEvent("host.closeDrawer");
         _islandForm.DisplaySettingsChanged += OnDisplayChanged;
         _islandForm.SessionEnding += () => _shellVisibility.RestoreAll();
-
-        _topBarForm.MenuDeactivated += () =>
-        {
-            _topBarForm.PostEvent("topbar.closeMenu");
-            _islandForm.EnsureAboveTopBar();
-        };
 
         _notificationWatcher.ToastReceived += toast =>
             _islandForm.PostEvent("notification.received", toast);
@@ -141,9 +129,6 @@ public sealed class StateHub : ApplicationContext
 
         _mediaService.Changed += sessions =>
             _islandForm.PostEvent("media.changed", sessions);
-
-        _systemStatusService.Changed += status =>
-            _topBarForm.PostEvent("system.status", status);
 
         SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -178,7 +163,6 @@ public sealed class StateHub : ApplicationContext
             await Task.WhenAll(
                 _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync),
                 _desktopForm.InitializeSurfaceAsync(env, uiDir, "desktop.html", HandleRpcAsync),
-                _topBarForm.InitializeSurfaceAsync(env, uiDir, "topbar.html", HandleRpcAsync),
                 _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync));
 
             _notificationWatcher.Start();
@@ -230,16 +214,6 @@ public sealed class StateHub : ApplicationContext
                     osLocale = _osLocale,
                     config = _config,
                     folderPreviews = BuildDesktopFolderPreviews(),
-                };
-            }
-
-            case "topbar.init":
-            {
-                return new
-                {
-                    osLocale = _osLocale,
-                    config = _config,
-                    status = _systemStatusService.QueryNow(),
                 };
             }
 
@@ -372,17 +346,6 @@ public sealed class StateHub : ApplicationContext
                 return true;
             }
 
-            case "topbar.setExpanded":
-            {
-                bool expanded = ReadBool(payload, "expanded", false);
-                RunOnUi(() =>
-                {
-                    _topBarForm.SetMenuExpanded(expanded);
-                    if (!expanded) _islandForm.EnsureAboveTopBar();
-                });
-                return true;
-            }
-
             case "host.openSettings":
             {
                 var section = payload["section"]?.GetValue<string>() ?? "appearance";
@@ -479,7 +442,6 @@ public sealed class StateHub : ApplicationContext
 
         if (origin != _islandForm) _islandForm.PostEvent("config.changed", _config);
         if (origin != _desktopForm) _desktopForm.PostEvent("config.changed", _config);
-        if (origin != _topBarForm) _topBarForm.PostEvent("config.changed", _config);
         if (origin != _dockForm) _dockForm.PostEvent("config.changed", _config);
     }
 
@@ -622,17 +584,6 @@ public sealed class StateHub : ApplicationContext
         _shellVisibility.SetNativeDesktopIconsHidden(GetModuleBool("hideNativeDesktopIcons", true));
         _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
 
-        bool topBarOn = GetModuleBool("topBar", true) && !_latestFullscreen.IsFullscreen;
-        bool autoTop = GetModuleBool("autoHideTopBar", true);
-        if (!topBarOn)
-        {
-            _topBarForm.SetBarVisible(false);
-        }
-        else if (!autoTop)
-        {
-            _topBarForm.SetBarVisible(true, () => _islandForm.EnsureAboveTopBar());
-        }
-
         bool dockOn = GetModuleBool("dock", true) && !_latestFullscreen.IsFullscreen;
         bool autoDock = GetModuleBool("autoHideDock", true);
         if (!dockOn)
@@ -653,6 +604,7 @@ public sealed class StateHub : ApplicationContext
         {
             _desktopForm.SyncDesktopZOrder();
         }
+        _shellVisibility.EnforceTaskbarHiddenIfNeeded();
         if (_latestFullscreen.IsFullscreen) return;
         var screen = Screen.PrimaryScreen;
         if (screen is null) return;
@@ -660,24 +612,6 @@ public sealed class StateHub : ApplicationContext
         var pt = Cursor.Position;
         var b = screen.Bounds;
         long now = Environment.TickCount64;
-
-        // Top Bar auto-hide
-        if (GetModuleBool("topBar", true) && GetModuleBool("autoHideTopBar", true))
-        {
-            float dpiScale = _topBarForm.DeviceDpi / 96f;
-            int triggerZone = (int)Math.Round(6 * dpiScale);
-            int keepZone = (int)Math.Round((_topBarForm.MenuExpanded ? 270 : 46) * dpiScale);
-
-            if (pt.Y <= b.Top + triggerZone || (_topBarForm.Visible && pt.Y <= b.Top + keepZone))
-            {
-                _topBarLastHoverTick = now;
-                _topBarForm.SetBarVisible(true, () => _islandForm.EnsureAboveTopBar());
-            }
-            else if (_topBarForm.Visible && !_topBarForm.MenuExpanded && now - _topBarLastHoverTick > 450)
-            {
-                _topBarForm.SetBarVisible(false);
-            }
-        }
 
         // Bottom Dock auto-hide
         if (GetModuleBool("dock", true) && GetModuleBool("autoHideDock", true))
@@ -726,7 +660,6 @@ public sealed class StateHub : ApplicationContext
         RunOnUi(() =>
         {
             _desktopForm.SyncToPrimaryMonitor();
-            if (_topBarForm.Visible) _topBarForm.SyncGeometry();
             if (_dockForm.Visible) _dockForm.SyncGeometry(_latestDockItems.Count);
         });
     }
@@ -793,11 +726,9 @@ public sealed class StateHub : ApplicationContext
         _runningAppsService.Dispose();
         _fullscreenService.Dispose();
         _mediaService.Dispose();
-        _systemStatusService.Dispose();
         _trayController.Dispose();
 
         try { _dockForm.Close(); } catch { }
-        try { _topBarForm.Close(); } catch { }
         try { _desktopForm.Close(); } catch { }
         try { _islandForm.Close(); } catch { }
 

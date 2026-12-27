@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace LuminaDesk.Services;
 
@@ -6,6 +7,42 @@ public sealed class ShellVisibilityService
 {
     private bool _weHidTaskbar;
     private bool _weHidDesktopIcons;
+
+    public static bool ShouldRehideTaskbar(bool weHidTaskbar, bool taskbarVisible, string? foregroundClass)
+    {
+        if (!weHidTaskbar || !taskbarVisible) return false;
+        if (string.Equals(foregroundClass, "Windows.UI.Core.CoreWindow", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return true;
+    }
+
+    public void EnforceTaskbarHiddenIfNeeded()
+    {
+        if (!_weHidTaskbar) return;
+        try
+        {
+            var primary = FindWindow("Shell_TrayWnd", null);
+            if (primary == IntPtr.Zero || !IsWindowVisible(primary)) return;
+
+            var fg = GetForegroundWindow();
+            string fgClass = "";
+            if (fg != IntPtr.Zero)
+            {
+                var sb = new StringBuilder(64);
+                GetClassName(fg, sb, sb.Capacity);
+                fgClass = sb.ToString();
+            }
+
+            if (ShouldRehideTaskbar(_weHidTaskbar, taskbarVisible: true, fgClass))
+            {
+                SetNativeTaskbarHidden(true);
+            }
+        }
+        catch
+        {
+            // Keep resilient.
+        }
+    }
 
     public void SetNativeTaskbarHidden(bool hidden)
     {
@@ -125,6 +162,8 @@ public sealed class ShellVisibilityService
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool LockWorkStation();
 }

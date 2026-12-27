@@ -60,8 +60,17 @@ function resolvePrimaryAppSub(app, snapshot) {
   return app.umidPattern || t(snapshot.locale, "discoveredAppSub");
 }
 
-export function buildIdleMarkup(snapshot) {
+export function formatIslandClock(now = Date.now()) {
+  const d = new Date(now);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+export function buildIdleMarkup(snapshot, options = {}) {
   const locale = snapshot.locale || "en-US";
+  const now = options.now ?? Date.now();
+  const timeText = formatIslandClock(now);
   const scale = snapshot.config?.appearance?.scale ?? 1.0;
   const idleLength = snapshot.config?.appearance?.idleLength ?? 1.0;
   const unreadCount = snapshot.unreadCount || 0;
@@ -86,7 +95,7 @@ export function buildIdleMarkup(snapshot) {
         : "";
 
   const trackPiece = showTrack
-    ? `<span class="island-idle-track">${escapeHtml(snapshot.activeMedia.title)}</span>`
+    ? `<span class="island-idle-sep" aria-hidden="true">·</span><span class="island-idle-track">${escapeHtml(snapshot.activeMedia.title)}</span>`
     : "";
 
   return `
@@ -107,6 +116,7 @@ export function buildIdleMarkup(snapshot) {
           style="--dot-color: ${dotColor}"
           aria-hidden="true"
         ></span>
+        <span class="island-idle-time" data-clock="time">${timeText}</span>
         ${trackPiece}
       </span>
       ${rightPiece}
@@ -666,8 +676,6 @@ function buildSettingsModulesMarkup(snapshot) {
     ["desktopCanvas", "modDesktopCanvas", Boolean(mods.desktopCanvas), "toggle-module"],
     ["showClock", "modShowClock", Boolean(desk.showClock), "toggle-desktop-widget"],
     ["showCalendar", "modShowCalendar", Boolean(desk.showCalendar), "toggle-desktop-widget"],
-    ["topBar", "modTopBar", Boolean(mods.topBar), "toggle-module"],
-    ["autoHideTopBar", "modAutoHideTopBar", Boolean(mods.autoHideTopBar), "toggle-module"],
     ["dock", "modDock", Boolean(mods.dock), "toggle-module"],
     ["autoHideDock", "modAutoHideDock", Boolean(mods.autoHideDock), "toggle-module"],
     ["hideNativeDesktopIcons", "modHideNativeIcons", Boolean(mods.hideNativeDesktopIcons), "toggle-module"],
@@ -820,6 +828,7 @@ export function buildDrawerMarkup(snapshot, options = {}) {
             data-tab="messages"
           >${escapeHtml(t(locale, "tabMessages"))}</button>
         </div>
+        <span class="island-drawer-time" data-clock="time">${formatIslandClock(now)}</span>
         <div class="island-drawer-actions">
           <button
             type="button"

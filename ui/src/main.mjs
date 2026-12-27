@@ -9,7 +9,7 @@ import {
   createIslandStore,
   createWindowSyncScheduler,
 } from "./state-machine.mjs";
-import { createIslandRenderer } from "./ui-renderer.mjs";
+import { createIslandRenderer, formatIslandClock } from "./ui-renderer.mjs";
 
 export async function bootLuminaIsland() {
   const stageEl = document.getElementById("island-stage");
@@ -244,6 +244,16 @@ export async function bootLuminaIsland() {
   } else {
     renderer.render(store.getSnapshot());
   }
+
+  let lastClockText = formatIslandClock();
+  setInterval(() => {
+    const nextClock = formatIslandClock();
+    if (nextClock === lastClockText) return;
+    lastClockText = nextClock;
+    rootEl.querySelectorAll('[data-clock="time"]').forEach((el) => {
+      el.textContent = nextClock;
+    });
+  }, 1000);
 
   window.__LUMINA_ISLAND__ = {
     getSnapshot: () => store.getSnapshot(),

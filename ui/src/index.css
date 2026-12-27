@@ -99,10 +99,10 @@ body {
 .island-idle-btn {
   appearance: none;
   cursor: pointer;
-  width: calc(118px * var(--island-idle-length) * var(--island-scale));
+  width: calc(126px * var(--island-idle-length) * var(--island-scale));
   height: calc(28px * var(--island-scale));
   border-radius: 999px;
-  padding: 0 calc(10px * var(--island-scale));
+  padding: 0 calc(11px * var(--island-scale));
   box-shadow: var(--island-idle-shadow);
   display: inline-flex;
   align-items: center;
@@ -152,6 +152,24 @@ body {
 
 .island-lens-dot[data-playing="true"] {
   animation: island-media-pulse 1.8s ease-in-out infinite;
+}
+
+.island-idle-time {
+  font-size: max(11px, calc(12.5px * var(--island-scale)));
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: var(--island-ink-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.island-idle-sep {
+  font-size: max(10px, calc(11px * var(--island-scale)));
+  color: var(--island-ink-muted);
+  line-height: 1;
+  flex-shrink: 0;
 }
 
 .island-idle-track {
@@ -344,6 +362,16 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
+}
+
+.island-drawer-time {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--island-ink-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 

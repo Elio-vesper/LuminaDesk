@@ -128,4 +128,14 @@ public class BackdropAndHubTests
         Assert.True(placement.NeedsMove);
         Assert.Equal(new IntPtr(1), placement.InsertAfter); // HWND_BOTTOM
     }
+
+    [Fact]
+    public void ShellVisibilityService_RehidesTaskbarAfterWinDUnlessStartMenuIsOpen()
+    {
+        Assert.True(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: true, taskbarVisible: true, foregroundClass: "Chrome_WidgetWin_1"));
+        Assert.True(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: true, taskbarVisible: true, foregroundClass: "Progman"));
+        Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: true, taskbarVisible: false, foregroundClass: "Chrome_WidgetWin_1"));
+        Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: false, taskbarVisible: true, foregroundClass: "Chrome_WidgetWin_1"));
+        Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: true, taskbarVisible: true, foregroundClass: "Windows.UI.Core.CoreWindow"));
+    }
 }

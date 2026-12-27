@@ -48,6 +48,24 @@ test("idle markup shows playing track title when idleLength >= 1.32 and applies 
   assert.match(html, /--island-idle-length:\s*1\.5/);
 });
 
+test("idle capsule and drawer header display formatted HH:MM live clock and settings omit TopBar toggles", () => {
+  const fixedNow = new Date(2026, 11, 27, 19, 45, 0).getTime();
+  const idleHtml = buildIdleMarkup(makeSnapshot({ mode: "idle" }), { now: fixedNow });
+  assert.match(idleHtml, /data-clock="time"/);
+  assert.match(idleHtml, />19:45</);
+
+  const drawerHtml = buildDrawerMarkup(makeSnapshot({ settingsOpen: false }), { now: fixedNow });
+  assert.match(drawerHtml, /data-clock="time"/);
+  assert.match(drawerHtml, />19:45</);
+
+  const modulesHtml = buildDrawerMarkup(
+    makeSnapshot({ settingsOpen: true, settingsSection: "modules" }),
+    { now: fixedNow },
+  );
+  assert.doesNotMatch(modulesHtml, /data-key="topBar"/);
+  assert.doesNotMatch(modulesHtml, /data-key="autoHideTopBar"/);
+});
+
 test("alert markup scales proportionally with --island-scale and escapes untrusted HTML", () => {
   const html = buildAlertMarkup(
     {

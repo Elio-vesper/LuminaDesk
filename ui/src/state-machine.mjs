@@ -34,8 +34,6 @@ export const DEFAULT_CONFIG = Object.freeze({
   }),
   modules: Object.freeze({
     desktopCanvas: true,
-    topBar: true,
-    autoHideTopBar: true,
     dock: true,
     autoHideDock: true,
     hideNativeDesktopIcons: true,
@@ -171,8 +169,6 @@ export function normalizeConfig(raw) {
     },
     modules: {
       desktopCanvas: typeof rawMods.desktopCanvas === "boolean" ? rawMods.desktopCanvas : true,
-      topBar: typeof rawMods.topBar === "boolean" ? rawMods.topBar : true,
-      autoHideTopBar: typeof rawMods.autoHideTopBar === "boolean" ? rawMods.autoHideTopBar : true,
       dock: typeof rawMods.dock === "boolean" ? rawMods.dock : true,
       autoHideDock: typeof rawMods.autoHideDock === "boolean" ? rawMods.autoHideDock : true,
       hideNativeDesktopIcons:
@@ -288,7 +284,7 @@ export function calcWindowGeometry(
     padBottom = useAcrylic ? 0 : 18;
     interactiveFocus = false;
   } else {
-    visW = Math.round(118 * idleLength * scale);
+    visW = Math.round(126 * idleLength * scale);
     visH = Math.round(28 * scale);
     logicalRadius = Math.round(visH / 2);
     padX = useAcrylic ? 0 : 10;

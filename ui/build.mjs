@@ -33,13 +33,6 @@ const BUNDLES = [
     ],
   },
   {
-    name: "topbar",
-    html: "topbar.html",
-    css: "topbar.css",
-    jsOut: "topbar.js",
-    modules: ["i18n.mjs", "theme-engine.mjs", "topbar-main.mjs"],
-  },
-  {
     name: "dock",
     html: "dock.html",
     css: "dock.css",

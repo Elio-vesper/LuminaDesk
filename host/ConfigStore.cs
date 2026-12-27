@@ -119,8 +119,6 @@ public sealed class ConfigStore
             ["modules"] = new JsonObject
             {
                 ["desktopCanvas"] = true,
-                ["topBar"] = true,
-                ["autoHideTopBar"] = true,
                 ["dock"] = true,
                 ["autoHideDock"] = true,
                 ["hideNativeDesktopIcons"] = true,
