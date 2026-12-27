@@ -44,6 +44,18 @@ test("merges pinned custom exe, respects excludedKeys and category toggles, and 
   assert.equal(view.allRunning.length, 5);
 });
 
+test("deduplicates multiple helper executables belonging to the same preset rule (e.g. OpenAI.Codex)", () => {
+  const windows = [
+    { windowId: 1, exePath: "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.0\\ChatGPT.exe", appName: "ChatGPT", title: "ChatGPT" },
+  ];
+  const trayProcesses = [
+    { exePath: "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.0\\CodexChromeNativeHost.exe", displayName: "ChatGPT" },
+    { exePath: "C:\\Program Files\\WindowsApps\\OpenAI.Codex_1.0\\CodexCore.exe", displayName: "ChatGPT" },
+  ];
+  const view = buildRunningAppsView(windows, trayProcesses, { categories: { chat: true, media: true, game: true } }, "en-US");
+  assert.equal(view.curated.filter((x) => x.ruleKey === "chatgpt").length, 1);
+});
+
 test("selectActiveMedia prefers default playing session and maps controls cleanly", () => {
   const media = selectActiveMedia([
     { id: "a", title: "Paused Track", author: "X", ownerName: "Edge", playing: false, default: false },

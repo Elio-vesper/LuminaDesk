@@ -131,8 +131,9 @@ export function buildRunningAppsView(
     const exeKey = normalizeExeKey(exePath);
     if (!exeKey) return;
 
-    const existing = merged.get(exeKey);
     const rule = matchPresetRule(exePath, displayName, title, locale);
+    const mergeKey = rule ? `rule:${rule.ruleKey}` : exeKey;
+    const existing = merged.get(mergeKey);
     const fallbackName = String(displayName || title || stripExeExt(exeKey)).trim();
 
     if (!existing) {
@@ -149,7 +150,7 @@ export function buildRunningAppsView(
         statusText = hasWindow ? t(locale, "statusRunning") : t(locale, "statusBackground");
       }
 
-      merged.set(exeKey, {
+      merged.set(mergeKey, {
         exeKey,
         ruleKey,
         exePath,
