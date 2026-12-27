@@ -648,11 +648,12 @@ public sealed class StateHub : ApplicationContext
 
     private void TickAutoHideEdges()
     {
-        if (_disposing || _latestFullscreen.IsFullscreen) return;
+        if (_disposing) return;
         if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible)
         {
-            _desktopForm.EnsureVisibleOnWinD();
+            _desktopForm.SyncDesktopZOrder();
         }
+        if (_latestFullscreen.IsFullscreen) return;
         var screen = Screen.PrimaryScreen;
         if (screen is null) return;
 

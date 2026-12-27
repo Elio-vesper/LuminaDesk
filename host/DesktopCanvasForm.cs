@@ -1,15 +1,19 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace LuminaDesk;
 
+public readonly record struct DesktopZOrderPlacement(bool NeedsMove, IntPtr InsertAfter);
+
 public sealed class DesktopCanvasForm : WebSurfaceForm
 {
-    private IntPtr _desktopOwner = IntPtr.Zero;
+    private bool _inZSync;
 
     public DesktopCanvasForm()
     {
         TopMost = false;
+        // Avoid WinForms attaching an invisible ParkingWindow owner; WS_EX_TOOLWINDOW without
+        // WS_EX_APPWINDOW still keeps this window out of both the Taskbar and Alt+Tab.
+        ShowInTaskbar = true;
         SyncToPrimaryMonitor();
     }
 
@@ -20,26 +24,39 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= WS_EX_TOOLWINDOW;
+            cp.ExStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+            cp.ExStyle &= ~WS_EX_APPWINDOW;
+            cp.Parent = IntPtr.Zero;
             return cp;
         }
     }
 
-    protected override void OnHandleCreated(EventArgs e)
+    public static DesktopZOrderPlacement ResolveDesktopZOrderPlacement(
+        IntPtr selfHandle,
+        IntPtr desktopShell,
+        Func<IntPtr, IntPtr> getPrevWindow,
+        Func<IntPtr, bool> isTopMostWindow)
     {
-        base.OnHandleCreated(e);
-        AttachToDesktopOwner();
-    }
-
-    public void AttachToDesktopOwner()
-    {
-        if (!IsHandleCreated || IsDisposed) return;
-        var owner = FindDesktopShellOwner();
-        if (owner != IntPtr.Zero && owner != _desktopOwner)
+        if (desktopShell == IntPtr.Zero)
         {
-            _desktopOwner = owner;
-            SetWindowLongPtr(Handle, GWLP_HWNDPARENT, owner);
+            return new DesktopZOrderPlacement(true, HWND_BOTTOM);
         }
+
+        var immediateAbove = getPrevWindow(desktopShell);
+        if (immediateAbove == selfHandle)
+        {
+            return new DesktopZOrderPlacement(false, IntPtr.Zero);
+        }
+
+        if (immediateAbove == IntPtr.Zero || isTopMostWindow(immediateAbove))
+        {
+            // During Win+D / Show Desktop, Progman/WorkerW is raised directly beneath TopMost
+            // overlays. Inserting our non-topmost canvas at HWND_TOP places it directly below
+            // TopMost overlays (Island/TopBar/Dock) and directly above the desktop wallpaper.
+            return new DesktopZOrderPlacement(true, HWND_TOP);
+        }
+
+        return new DesktopZOrderPlacement(true, immediateAbove);
     }
 
     public void SyncToPrimaryMonitor()
@@ -47,82 +64,88 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         var screen = Screen.PrimaryScreen;
         if (screen is null) return;
         Bounds = screen.Bounds;
-        AttachToDesktopOwner();
-        SendToDesktopBottom();
+        SyncDesktopZOrder();
     }
 
-    public void EnsureVisibleOnWinD()
+    public void SyncDesktopZOrder()
     {
-        if (!IsHandleCreated || IsDisposed) return;
-        AttachToDesktopOwner();
+        if (!IsHandleCreated || IsDisposed || !Visible) return;
+
         if (IsIconic(Handle))
         {
-            ShowWindow(Handle, SW_RESTORE);
-        }
-        if (IsDesktopForeground())
-        {
-            SetWindowPos(
-                Handle,
-                HWND_TOP,
-                Bounds.Left,
-                Bounds.Top,
-                Bounds.Width,
-                Bounds.Height,
-                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW);
-        }
-    }
-
-    public void SendToDesktopBottom()
-    {
-        if (!IsHandleCreated || IsDisposed) return;
-        if (IsDesktopForeground())
-        {
-            // During Win+D / Show Desktop, stay directly above Progman/WorkerW
-            SetWindowPos(
-                Handle,
-                HWND_TOP,
-                Bounds.Left,
-                Bounds.Top,
-                Bounds.Width,
-                Bounds.Height,
-                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE);
-            return;
+            ShowWindow(Handle, SW_SHOWNOACTIVATE);
         }
 
-        SetWindowPos(
+        var desktopShell = FindDesktopShellWindow();
+        var placement = ResolveDesktopZOrderPlacement(
             Handle,
-            HWND_BOTTOM,
-            Bounds.Left,
-            Bounds.Top,
-            Bounds.Width,
-            Bounds.Height,
-            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOMOVE);
+            desktopShell,
+            h => GetWindow(h, GW_HWNDPREV),
+            IsTopMostWindow);
+
+        if (!placement.NeedsMove) return;
+
+        _inZSync = true;
+        try
+        {
+            SetWindowPos(
+                Handle,
+                placement.InsertAfter,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        }
+        finally
+        {
+            _inZSync = false;
+        }
     }
+
+    public void SendToDesktopBottom() => SyncDesktopZOrder();
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        AttachToDesktopOwner();
         BackdropController.ExtendTransparentFrame(Handle);
-        SendToDesktopBottom();
+        SyncDesktopZOrder();
     }
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WM_WINDOWPOSCHANGING && m.LParam != IntPtr.Zero)
+        if (m.Msg == WM_MOUSEACTIVATE)
+        {
+            m.Result = new IntPtr(MA_NOACTIVATE);
+            return;
+        }
+
+        if (m.Msg == WM_WINDOWPOSCHANGING && m.LParam != IntPtr.Zero && !_inZSync)
         {
             var wp = Marshal.PtrToStructure<WINDOWPOS>(m.LParam);
-            if (!IsDesktopForeground())
+            var desktopShell = FindDesktopShellWindow();
+            if (desktopShell != IntPtr.Zero)
             {
-                // Keep Bento Desktop Canvas behind all normal app windows, while never burying it under Progman on Win+D
-                wp.hwndInsertAfter = HWND_BOTTOM;
-                wp.flags &= ~SWP_NOZORDER;
+                var placement = ResolveDesktopZOrderPlacement(
+                    Handle,
+                    desktopShell,
+                    h => GetWindow(h, GW_HWNDPREV),
+                    IsTopMostWindow);
+                if (!placement.NeedsMove)
+                {
+                    wp.flags |= SWP_NOZORDER;
+                }
+                else
+                {
+                    wp.hwndInsertAfter = placement.InsertAfter;
+                    wp.flags &= ~SWP_NOZORDER;
+                }
                 Marshal.StructureToPtr(wp, m.LParam, false);
             }
         }
         else if (m.Msg == WM_SYSCOMMAND && ((m.WParam.ToInt32() & 0xFFF0) == SC_MINIMIZE))
         {
-            return; // Never minimize on Win+D / Show Desktop.
+            return; // Never minimize on Win+D / Win+M.
         }
         else if (m.Msg == WM_DISPLAYCHANGE)
         {
@@ -132,18 +155,12 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         base.WndProc(ref m);
     }
 
-    private static bool IsDesktopForeground()
+    private static bool IsTopMostWindow(IntPtr hwnd)
     {
-        var fg = GetForegroundWindow();
-        if (fg == IntPtr.Zero) return false;
-        var sb = new StringBuilder(64);
-        GetClassName(fg, sb, sb.Capacity);
-        var cls = sb.ToString();
-        return cls.Equals("Progman", StringComparison.OrdinalIgnoreCase) ||
-               cls.Equals("WorkerW", StringComparison.OrdinalIgnoreCase);
+        return (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     }
 
-    private static IntPtr FindDesktopShellOwner()
+    private static IntPtr FindDesktopShellWindow()
     {
         var progman = FindWindow("Progman", null);
         if (progman != IntPtr.Zero &&
@@ -166,18 +183,17 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         return found != IntPtr.Zero ? found : progman;
     }
 
-    private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong)
-    {
-        return IntPtr.Size == 8
-            ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong)
-            : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
-    }
-
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     private static readonly IntPtr HWND_TOP = IntPtr.Zero;
     private static readonly IntPtr HWND_BOTTOM = new(1);
-    private const int GWLP_HWNDPARENT = -8;
+    private const uint GW_HWNDPREV = 3;
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_TOPMOST = 0x00000008;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
+    private const int WS_EX_APPWINDOW = 0x00040000;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WM_MOUSEACTIVATE = 0x0021;
+    private const int MA_NOACTIVATE = 3;
     private const int WM_WINDOWPOSCHANGING = 0x0046;
     private const int WM_SYSCOMMAND = 0x0112;
     private const int WM_DISPLAYCHANGE = 0x007E;
@@ -186,8 +202,8 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
-    private const uint SWP_SHOWWINDOW = 0x0040;
-    private const int SW_RESTORE = 9;
+    private const uint SWP_NOOWNERZORDER = 0x0200;
+    private const int SW_SHOWNOACTIVATE = 4;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WINDOWPOS
@@ -204,11 +220,9 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLong")] private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")] private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 }

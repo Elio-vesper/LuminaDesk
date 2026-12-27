@@ -64,4 +64,68 @@ public class BackdropAndHubTests
         Assert.False(RunningAppsService.IsSafeAppUmid("bad\" /c calc"));
         Assert.False(RunningAppsService.IsSafeAppUmid("has space!App"));
     }
+
+    [Fact]
+    public void DesktopCanvasForm_ZOrderPlacement_NoOpWhenAlreadyDirectlyAboveDesktopShell()
+    {
+        var self = new IntPtr(0x280CDC);
+        var progman = new IntPtr(0x101CA);
+
+        var placement = DesktopCanvasForm.ResolveDesktopZOrderPlacement(
+            selfHandle: self,
+            desktopShell: progman,
+            getPrevWindow: h => h == progman ? self : IntPtr.Zero,
+            isTopMostWindow: _ => false);
+
+        Assert.False(placement.NeedsMove);
+    }
+
+    [Fact]
+    public void DesktopCanvasForm_ZOrderPlacement_InsertsBehindAppWindowWhenNormalAppsOpen()
+    {
+        var self = new IntPtr(0x280CDC);
+        var progman = new IntPtr(0x101CA);
+        var helperAboveProgman = new IntPtr(0x50AA6);
+
+        // Even if self floated above Antigravity, anchoring after helperAboveProgman pulls it behind all apps
+        var placement = DesktopCanvasForm.ResolveDesktopZOrderPlacement(
+            selfHandle: self,
+            desktopShell: progman,
+            getPrevWindow: h => h == progman ? helperAboveProgman : IntPtr.Zero,
+            isTopMostWindow: _ => false);
+
+        Assert.True(placement.NeedsMove);
+        Assert.Equal(helperAboveProgman, placement.InsertAfter);
+    }
+
+    [Fact]
+    public void DesktopCanvasForm_ZOrderPlacement_RaisesAboveProgmanUnderTopMostOnWinD()
+    {
+        var self = new IntPtr(0x280CDC);
+        var progman = new IntPtr(0x101CA);
+        var islandTopMost = new IntPtr(0x80DB8);
+
+        // On Win+D, Progman is raised right beneath TopMost overlays (Island/TopBar/Dock)
+        var placement = DesktopCanvasForm.ResolveDesktopZOrderPlacement(
+            selfHandle: self,
+            desktopShell: progman,
+            getPrevWindow: h => h == progman ? islandTopMost : IntPtr.Zero,
+            isTopMostWindow: h => h == islandTopMost);
+
+        Assert.True(placement.NeedsMove);
+        Assert.Equal(IntPtr.Zero, placement.InsertAfter); // HWND_TOP places non-topmost window right below TopMost, above Progman
+    }
+
+    [Fact]
+    public void DesktopCanvasForm_ZOrderPlacement_FallsBackToBottomWhenDesktopShellMissing()
+    {
+        var placement = DesktopCanvasForm.ResolveDesktopZOrderPlacement(
+            selfHandle: new IntPtr(0x280CDC),
+            desktopShell: IntPtr.Zero,
+            getPrevWindow: _ => IntPtr.Zero,
+            isTopMostWindow: _ => false);
+
+        Assert.True(placement.NeedsMove);
+        Assert.Equal(new IntPtr(1), placement.InsertAfter); // HWND_BOTTOM
+    }
 }
