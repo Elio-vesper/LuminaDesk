@@ -43,4 +43,25 @@ public class BackdropAndHubTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void DesktopFolderService_OpenPathRejectsDangerousSchemesAndNonExistentPaths()
+    {
+        var svc = new DesktopFolderService();
+        Assert.False(svc.OpenPath("ms-msdt:/id PCWDiagnostic"));
+        Assert.False(svc.OpenPath("cmd.exe /c calc"));
+        Assert.False(svc.OpenPath(@"C:\NonExistent\FakeFile_12345.exe"));
+    }
+
+    [Fact]
+    public void RunningAppsService_SanitizesProtocolUrlsAndAppUmids()
+    {
+        Assert.True(RunningAppsService.IsSafeHttpUrl("https://github.com/Elio-vesper/LuminaDesk"));
+        Assert.False(RunningAppsService.IsSafeHttpUrl("ms-msdt://evil"));
+        Assert.False(RunningAppsService.IsSafeHttpUrl("file:///C:/Windows/System32/cmd.exe"));
+        Assert.True(RunningAppsService.IsSafeAppUmid("Microsoft.YourPhone_8wekyb3d8bbwe!App"));
+        Assert.True(RunningAppsService.IsSafeAppUmid("electron.app.Antigravity"));
+        Assert.False(RunningAppsService.IsSafeAppUmid("bad\" /c calc"));
+        Assert.False(RunningAppsService.IsSafeAppUmid("has space!App"));
+    }
 }

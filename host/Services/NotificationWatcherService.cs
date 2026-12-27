@@ -22,7 +22,8 @@ public sealed class NotificationWatcherService : IDisposable
 {
     private readonly string _dbPath;
     private readonly object _pollGate = new();
-    private readonly HashSet<long> _seenIds = new();
+    private readonly object _timerGate = new();
+    private readonly Dictionary<long, long> _seenIds = new();
     private long _lastArrivalTime;
     private FileSystemWatcher? _watcher;
     private System.Threading.Timer? _debounceTimer;
@@ -64,14 +65,24 @@ public sealed class NotificationWatcherService : IDisposable
             }
         }
 
+        _debounceTimer = new System.Threading.Timer(_ => PollNewToasts(), null, Timeout.Infinite, Timeout.Infinite);
         _backupTimer = new System.Threading.Timer(_ => PollNewToasts(), null, 1500, 1500);
     }
 
     private void OnFsChanged(object sender, FileSystemEventArgs e)
     {
-        if (_disposed) return;
-        _debounceTimer?.Dispose();
-        _debounceTimer = new System.Threading.Timer(_ => PollNewToasts(), null, 120, Timeout.Infinite);
+        lock (_timerGate)
+        {
+            if (_disposed) return;
+            try
+            {
+                _debounceTimer?.Change(120, Timeout.Infinite);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Ignored during teardown.
+            }
+        }
     }
 
     private T? ExecuteWithRetry<T>(Func<SqliteConnection, T> action)
@@ -118,7 +129,7 @@ public sealed class NotificationWatcherService : IDisposable
                 {
                     var orderId = reader.IsDBNull(0) ? 0L : reader.GetInt64(0);
                     var arrival = reader.IsDBNull(1) ? 0L : reader.GetInt64(1);
-                    if (orderId > 0) _seenIds.Add(orderId);
+                    if (orderId > 0) _seenIds[orderId] = arrival;
                     if (arrival > _lastArrivalTime) _lastArrivalTime = arrival;
                 }
                 return true;
@@ -156,7 +167,11 @@ public sealed class NotificationWatcherService : IDisposable
                     var displayName = reader.IsDBNull(4) ? "" : reader.GetString(4);
 
                     if (arrival > _lastArrivalTime) _lastArrivalTime = arrival;
-                    if (id > 0 && !_seenIds.Add(id)) continue;
+                    if (id > 0)
+                    {
+                        if (_seenIds.ContainsKey(id)) continue;
+                        _seenIds[id] = arrival;
+                    }
 
                     string xml = "";
                     if (!reader.IsDBNull(3))
@@ -167,10 +182,11 @@ public sealed class NotificationWatcherService : IDisposable
 
                     var parsed = ToastXmlParser.Parse(xml);
                     var tsMs = FileTimeToUnixMs(arrival);
+                    var cleanDisplay = CleanDisplayName(displayName, umid);
                     batch.Add(new RawToastNotification(
                         Id: id,
                         AppUmid: umid,
-                        AppName: string.IsNullOrWhiteSpace(displayName) ? DeriveFriendlyName(umid) : displayName,
+                        AppName: cleanDisplay,
                         HeaderTitle: parsed.HeaderTitle,
                         Lines: parsed.Lines,
                         LaunchArgs: parsed.LaunchArgs,
@@ -180,7 +196,9 @@ public sealed class NotificationWatcherService : IDisposable
 
                 if (_seenIds.Count > 1000)
                 {
-                    _seenIds.Clear();
+                    // Prune ONLY entries strictly older than the current watermark so recent toasts never re-emit
+                    var staleKeys = _seenIds.Where(kv => kv.Value < _lastArrivalTime).Select(kv => kv.Key).ToList();
+                    foreach (var k in staleKeys) _seenIds.Remove(k);
                 }
 
                 return batch;
@@ -223,13 +241,25 @@ public sealed class NotificationWatcherService : IDisposable
 
                 results.Add(new DiscoveredNotificationApp(
                     AppUmid: umid,
-                    DisplayName: string.IsNullOrWhiteSpace(displayName) ? DeriveFriendlyName(umid) : displayName,
+                    DisplayName: CleanDisplayName(displayName, umid),
                     IsSystem: false));
             }
             return results;
         });
 
         return list ?? new List<DiscoveredNotificationApp>();
+    }
+
+    private static string CleanDisplayName(string? displayName, string umid)
+    {
+        var trimmed = (displayName ?? "").Trim();
+        if (string.IsNullOrEmpty(trimmed) ||
+            trimmed.StartsWith("@", StringComparison.Ordinal) ||
+            trimmed.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+        {
+            return DeriveFriendlyName(umid);
+        }
+        return trimmed;
     }
 
     private static long FileTimeToUnixMs(long fileTime)
@@ -260,9 +290,12 @@ public sealed class NotificationWatcherService : IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
-        _watcher?.Dispose();
-        _debounceTimer?.Dispose();
-        _backupTimer?.Dispose();
+        lock (_timerGate)
+        {
+            _disposed = true;
+            _watcher?.Dispose();
+            _debounceTimer?.Dispose();
+            _backupTimer?.Dispose();
+        }
     }
 }

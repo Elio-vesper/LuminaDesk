@@ -11,7 +11,7 @@ import {
 } from "./state-machine.mjs";
 import { createIslandRenderer } from "./ui-renderer.mjs";
 
-export async function bootWinDynamicIsland() {
+export async function bootLuminaIsland() {
   const stageEl = document.getElementById("island-stage");
   const rootEl = document.getElementById("island-root");
   const liveEl = document.getElementById("island-live");
@@ -205,6 +205,12 @@ export async function bootWinDynamicIsland() {
   bridge.subscribe("host.openSettings", (payload) => {
     store.openDrawer(true);
     if (payload?.section) store.setSettingsSection(payload.section);
+    bridge.discoverNotifications().then((apps) => {
+      if (Array.isArray(apps)) store.setDiscoveredNotifApps(apps);
+    });
+    bridge.refreshApps().then((snap) => {
+      if (snap) applyRunningSnapshot(snap);
+    });
   });
   bridge.subscribe("config.changed", (cfg) => {
     if (cfg && typeof cfg === "object") {
@@ -239,7 +245,7 @@ export async function bootWinDynamicIsland() {
     renderer.render(store.getSnapshot());
   }
 
-  window.__WIN_DYNAMIC_ISLAND__ = {
+  window.__LUMINA_ISLAND__ = {
     getSnapshot: () => store.getSnapshot(),
     openDrawer: (settings = false) => store.openDrawer(settings),
     closeDrawer: () => store.closeDrawer(),
@@ -255,7 +261,7 @@ export async function bootWinDynamicIsland() {
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  bootWinDynamicIsland().catch((err) => {
-    console.error("[WinDynamicIsland] boot failed:", err);
+  bootLuminaIsland().catch((err) => {
+    console.error("[LuminaDesk] boot failed:", err);
   });
 }

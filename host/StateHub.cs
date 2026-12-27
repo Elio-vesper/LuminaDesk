@@ -36,8 +36,9 @@ public sealed class StateHub : ApplicationContext
     private readonly System.Windows.Forms.Timer _edgeHoverTimer;
     private readonly string _osLocale;
     private JsonObject _config;
-    private RunningAppsSnapshot _latestRunning;
-    private FullscreenState _latestFullscreen = new(false, false);
+    private volatile HashSet<IntPtr> _ownHwndsSnapshot = new();
+    private volatile RunningAppsSnapshot _latestRunning;
+    private volatile FullscreenState _latestFullscreen = new(false, false);
     private List<DockItemDto> _latestDockItems = new();
     private long _topBarLastHoverTick;
     private long _dockLastHoverTick;
@@ -56,15 +57,12 @@ public sealed class StateHub : ApplicationContext
         _topBarForm = new TopBarForm();
         _dockForm = new DockForm();
 
-        Func<HashSet<IntPtr>> ownHwnds = () =>
-        {
-            var set = new HashSet<IntPtr>();
-            if (_islandForm.IsHandleCreated) set.Add(_islandForm.Handle);
-            if (_desktopForm.IsHandleCreated) set.Add(_desktopForm.Handle);
-            if (_topBarForm.IsHandleCreated) set.Add(_topBarForm.Handle);
-            if (_dockForm.IsHandleCreated) set.Add(_dockForm.Handle);
-            return set;
-        };
+        RegisterHandleTracking(_islandForm);
+        RegisterHandleTracking(_desktopForm);
+        RegisterHandleTracking(_topBarForm);
+        RegisterHandleTracking(_dockForm);
+
+        Func<HashSet<IntPtr>> ownHwnds = () => _ownHwndsSnapshot;
 
         _notificationWatcher = new NotificationWatcherService();
         _runningAppsService = new RunningAppsService(ownHwnds);
@@ -93,6 +91,22 @@ public sealed class StateHub : ApplicationContext
         _ = StartAsync();
     }
 
+    private void RegisterHandleTracking(Form form)
+    {
+        form.HandleCreated += (_, _) => RebuildOwnHwndsSnapshot();
+        form.HandleDestroyed += (_, _) => RebuildOwnHwndsSnapshot();
+    }
+
+    private void RebuildOwnHwndsSnapshot()
+    {
+        var next = new HashSet<IntPtr>();
+        foreach (var f in new Form[] { _islandForm, _desktopForm, _topBarForm, _dockForm })
+        {
+            if (!f.IsDisposed && f.IsHandleCreated) next.Add(f.Handle);
+        }
+        _ownHwndsSnapshot = next;
+    }
+
     private void WireEvents()
     {
         _islandForm.WindowFlashed += (exe, title) =>
@@ -100,6 +114,13 @@ public sealed class StateHub : ApplicationContext
         _islandForm.DrawerDeactivated += () =>
             _islandForm.PostEvent("host.closeDrawer");
         _islandForm.DisplaySettingsChanged += OnDisplayChanged;
+        _islandForm.SessionEnding += () => _shellVisibility.RestoreAll();
+
+        _topBarForm.MenuDeactivated += () =>
+        {
+            _topBarForm.PostEvent("topbar.closeMenu");
+            _islandForm.EnsureAboveTopBar();
+        };
 
         _notificationWatcher.ToastReceived += toast =>
             _islandForm.PostEvent("notification.received", toast);
@@ -126,9 +147,17 @@ public sealed class StateHub : ApplicationContext
 
         SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => _shellVisibility.RestoreAll();
-        Application.ApplicationExit += (_, _) => _shellVisibility.RestoreAll();
+        SystemEvents.SessionEnding += OnSessionEnding;
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExitRestore;
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledExceptionRestore;
+        Application.ThreadException += OnThreadExceptionRestore;
+        Application.ApplicationExit += OnProcessExitRestore;
     }
+
+    private void OnSessionEnding(object? sender, SessionEndingEventArgs e) => _shellVisibility.RestoreAll();
+    private void OnProcessExitRestore(object? sender, EventArgs e) => _shellVisibility.RestoreAll();
+    private void OnUnhandledExceptionRestore(object? sender, UnhandledExceptionEventArgs e) => _shellVisibility.RestoreAll();
+    private void OnThreadExceptionRestore(object? sender, ThreadExceptionEventArgs e) => _shellVisibility.RestoreAll();
 
     private async Task StartAsync()
     {
@@ -229,16 +258,16 @@ public sealed class StateHub : ApplicationContext
                 RunOnUi(() =>
                 {
                     _islandForm.ApplyWindowSync(
-                        left: payload["left"]?.GetValue<int>() ?? 0,
-                        top: payload["top"]?.GetValue<int>() ?? 0,
-                        width: payload["width"]?.GetValue<int>() ?? 200,
-                        height: payload["height"]?.GetValue<int>() ?? 60,
-                        visible: payload["visible"]?.GetValue<bool>() ?? true,
-                        ignoreCursor: payload["ignoreCursor"]?.GetValue<bool>() ?? false,
-                        interactiveFocus: payload["interactiveFocus"]?.GetValue<bool>() ?? false,
+                        left: ReadInt(payload, "left", 0),
+                        top: ReadInt(payload, "top", 0),
+                        width: ReadInt(payload, "width", 200),
+                        height: ReadInt(payload, "height", 60),
+                        visible: ReadBool(payload, "visible", true),
+                        ignoreCursor: ReadBool(payload, "ignoreCursor", false),
+                        interactiveFocus: ReadBool(payload, "interactiveFocus", false),
                         backdropMode: payload["backdropMode"]?.GetValue<string>() ?? "transparent",
-                        cornerRadiusPx: payload["cornerRadiusPx"]?.GetValue<int>() ?? 14,
-                        tintArgb: payload["tintArgb"]?.GetValue<uint>() ?? 0);
+                        cornerRadiusPx: ReadInt(payload, "cornerRadiusPx", 14),
+                        tintArgb: ReadUInt(payload, "tintArgb", 0));
                 });
                 return true;
             }
@@ -324,7 +353,7 @@ public sealed class StateHub : ApplicationContext
                         UseDescriptionForTitle = true,
                         Description = "Select a folder to pin to LuminaDesk",
                     };
-                    if (dlg.ShowDialog(_desktopForm) == DialogResult.OK)
+                    if (dlg.ShowDialog() == DialogResult.OK)
                     {
                         chosen = dlg.SelectedPath;
                     }
@@ -345,8 +374,12 @@ public sealed class StateHub : ApplicationContext
 
             case "topbar.setExpanded":
             {
-                bool expanded = payload["expanded"]?.GetValue<bool>() ?? false;
-                RunOnUi(() => _topBarForm.SetMenuExpanded(expanded));
+                bool expanded = ReadBool(payload, "expanded", false);
+                RunOnUi(() =>
+                {
+                    _topBarForm.SetMenuExpanded(expanded);
+                    if (!expanded) _islandForm.EnsureAboveTopBar();
+                });
                 return true;
             }
 
@@ -386,9 +419,52 @@ public sealed class StateHub : ApplicationContext
         }
     }
 
+    private static int ReadInt(JsonObject obj, string key, int fallback)
+    {
+        if (obj[key] is JsonValue val && val.TryGetValue<double>(out var d) && double.IsFinite(d))
+            return (int)Math.Round(d);
+        return fallback;
+    }
+
+    private static uint ReadUInt(JsonObject obj, string key, uint fallback)
+    {
+        if (obj[key] is JsonValue val && val.TryGetValue<double>(out var d) && double.IsFinite(d) && d >= 0)
+            return (uint)Math.Min(uint.MaxValue, Math.Round(d));
+        return fallback;
+    }
+
+    private static bool ReadBool(JsonObject obj, string key, bool fallback)
+    {
+        if (obj[key] is JsonValue val && val.TryGetValue<bool>(out var b)) return b;
+        return fallback;
+    }
+
     private void SaveAndBroadcastConfig(JsonObject nextCfg, WebSurfaceForm? origin)
     {
-        _config = (JsonObject)nextCfg.DeepClone();
+        // Section-preserving merge so concurrent Desktop vs Island saves never clobber sibling sections
+        var merged = (JsonObject)_config.DeepClone();
+        if (origin == _desktopForm && nextCfg["desktop"] is JsonNode deskNode)
+        {
+            merged["desktop"] = deskNode.DeepClone();
+        }
+        else if (origin == _islandForm)
+        {
+            foreach (var key in new[] { "appearance", "notifications", "runningApps", "modules", "ui" })
+            {
+                if (nextCfg[key] is JsonNode n) merged[key] = n.DeepClone();
+            }
+            if (nextCfg["desktop"] is JsonObject incomingDesk && merged["desktop"] is JsonObject existingDesk)
+            {
+                if (incomingDesk["showClock"] is JsonNode sc) existingDesk["showClock"] = sc.DeepClone();
+                if (incomingDesk["showCalendar"] is JsonNode scal) existingDesk["showCalendar"] = scal.DeepClone();
+            }
+        }
+        else
+        {
+            merged = (JsonObject)nextCfg.DeepClone();
+        }
+
+        _config = merged;
         _configStore.SaveAtomic(_config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
         var langPref = _config["ui"]?["language"]?.GetValue<string>() ?? "auto";
@@ -554,7 +630,7 @@ public sealed class StateHub : ApplicationContext
         }
         else if (!autoTop)
         {
-            _topBarForm.SetBarVisible(true);
+            _topBarForm.SetBarVisible(true, () => _islandForm.EnsureAboveTopBar());
         }
 
         bool dockOn = GetModuleBool("dock", true) && !_latestFullscreen.IsFullscreen;
@@ -566,6 +642,7 @@ public sealed class StateHub : ApplicationContext
         else if (!autoDock)
         {
             _dockForm.SetDockVisible(true, _latestDockItems.Count);
+            _islandForm.EnsureAboveTopBar();
         }
     }
 
@@ -589,7 +666,7 @@ public sealed class StateHub : ApplicationContext
             if (pt.Y <= b.Top + triggerZone || (_topBarForm.Visible && pt.Y <= b.Top + keepZone))
             {
                 _topBarLastHoverTick = now;
-                _topBarForm.SetBarVisible(true);
+                _topBarForm.SetBarVisible(true, () => _islandForm.EnsureAboveTopBar());
             }
             else if (_topBarForm.Visible && !_topBarForm.MenuExpanded && now - _topBarLastHoverTick > 450)
             {
@@ -700,6 +777,11 @@ public sealed class StateHub : ApplicationContext
         _edgeHoverTimer.Dispose();
         SystemEvents.DisplaySettingsChanged -= OnSystemDisplayChanged;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        SystemEvents.SessionEnding -= OnSessionEnding;
+        AppDomain.CurrentDomain.ProcessExit -= OnProcessExitRestore;
+        AppDomain.CurrentDomain.UnhandledException -= OnUnhandledExceptionRestore;
+        Application.ThreadException -= OnThreadExceptionRestore;
+        Application.ApplicationExit -= OnProcessExitRestore;
 
         _shellVisibility.RestoreAll();
         _notificationWatcher.Dispose();

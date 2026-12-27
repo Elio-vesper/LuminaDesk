@@ -7,6 +7,14 @@ const SHEET_EXTS = new Set(["xls", "xlsx", "csv", "ods"]);
 const SLIDE_EXTS = new Set(["ppt", "pptx", "key", "odp"]);
 const CODE_EXTS = new Set(["js", "mjs", "ts", "tsx", "py", "cs", "cpp", "c", "h", "rs", "go", "java", "html", "css", "json", "yml", "yaml", "ps1", "sh", "sql"]);
 
+const SAFE_ICON_DATA_URI_RE = /^data:image\/(?:png|jpeg|webp|x-icon);base64,[A-Za-z0-9+/=]+$/;
+let svgGradSeq = 1;
+
+export function sanitizeIconDataUri(uri) {
+  const s = String(uri ?? "").trim();
+  return SAFE_ICON_DATA_URI_RE.test(s) ? s : "";
+}
+
 export function getFileExtension(name) {
   const clean = String(name || "").trim().toLowerCase();
   if (clean.endsWith(".tar.gz")) return "tgz";
@@ -41,45 +49,47 @@ export function renderFileTypeSvg(kind, fileName = "") {
   const badge = escapeBadge(ext || (kind === "archive" ? "ZIP" : kind));
 
   if (kind === "folder") {
+    const uid = svgGradSeq++;
     return `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
       <defs>
-        <linearGradient id="macFolderBack" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="macFolderBack${uid}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#69C4FF"/>
           <stop offset="100%" stop-color="#2D9CFF"/>
         </linearGradient>
-        <linearGradient id="macFolderFront" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="macFolderFront${uid}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#58BDFF"/>
           <stop offset="100%" stop-color="#0B84FF"/>
         </linearGradient>
       </defs>
-      <path d="M6 17a6 6 0 0 1 6-6h13.5c2.2 0 4.2 1.2 5.3 3l1.7 2.8H52a6 6 0 0 1 6 6v24a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6V17Z" fill="url(#macFolderBack)"/>
-      <rect x="6" y="21" width="52" height="32" rx="6" fill="url(#macFolderFront)"/>
+      <path d="M6 17a6 6 0 0 1 6-6h13.5c2.2 0 4.2 1.2 5.3 3l1.7 2.8H52a6 6 0 0 1 6 6v24a6 6 0 0 1-6 6H12a6 6 0 0 1-6-6V17Z" fill="url(#macFolderBack${uid})"/>
+      <rect x="6" y="21" width="52" height="32" rx="6" fill="url(#macFolderFront${uid})"/>
       <path d="M8 22.5h48" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
     </svg>`;
   }
 
   if (kind === "archive") {
     // Crisp macOS Sonoma Blue Zipper Archive Icon
+    const uid = svgGradSeq++;
     const label = badge || "ZIP";
     return `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
       <defs>
-        <linearGradient id="macArchiveBlue" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="macArchiveBlue${uid}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#63C5FF"/>
           <stop offset="48%" stop-color="#2EA3FF"/>
           <stop offset="100%" stop-color="#007AFF"/>
         </linearGradient>
-        <linearGradient id="macArchiveSheet" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="macArchiveSheet${uid}" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#EFF8FF"/>
           <stop offset="100%" stop-color="#CBE8FF"/>
         </linearGradient>
       </defs>
-      <rect x="10" y="6" width="44" height="52" rx="10" fill="url(#macArchiveBlue)"/>
+      <rect x="10" y="6" width="44" height="52" rx="10" fill="url(#macArchiveBlue${uid})"/>
       <rect x="11" y="7" width="42" height="50" rx="9" stroke="rgba(255,255,255,0.42)" stroke-width="1.2"/>
       <!-- Zipper track -->
       <rect x="29.5" y="7" width="5" height="27" rx="2" fill="rgba(10,36,80,0.28)"/>
       <path d="M30 11h2M32 14h2M30 17h2M32 20h2M30 23h2M32 26h2" stroke="#EAF6FF" stroke-width="1.6" stroke-linecap="round"/>
       <!-- Zipper pull tab -->
-      <rect x="27.5" y="28" width="9" height="10" rx="3" fill="url(#macArchiveSheet)" stroke="rgba(0,75,168,0.35)" stroke-width="1"/>
+      <rect x="27.5" y="28" width="9" height="10" rx="3" fill="url(#macArchiveSheet${uid})" stroke="rgba(0,75,168,0.35)" stroke-width="1"/>
       <circle cx="32" cy="34.5" r="1.5" fill="#007AFF"/>
       <!-- Format pill -->
       <rect x="17" y="42.5" width="30" height="11" rx="5.5" fill="rgba(255,255,255,0.92)"/>

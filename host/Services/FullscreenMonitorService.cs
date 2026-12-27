@@ -53,15 +53,19 @@ public sealed class FullscreenMonitorService : IDisposable
         }
 
         bool rectFullscreen = false;
-        if (GetWindowRect(fg, out var rect))
+        var screen = Screen.FromHandle(fg);
+        if (screen.Primary && GetWindowRect(fg, out var rect))
         {
-            var screen = Screen.FromHandle(fg);
+            int style = GetWindowLong(fg, GWL_STYLE);
+            bool hasStandardCaption = (style & WS_CAPTION) == WS_CAPTION;
             var b = screen.Bounds;
-            rectFullscreen =
+            bool coversPrimary =
                 rect.Left <= b.Left + 2 &&
                 rect.Top <= b.Top + 2 &&
                 rect.Right >= b.Right - 2 &&
                 rect.Bottom >= b.Bottom - 2;
+            // Reject ordinary maximized windows with titlebars when taskbar is hidden
+            rectFullscreen = coversPrimary && !hasStandardCaption;
         }
 
         return new FullscreenState(qunsFullscreen || rectFullscreen, isPresentation);
@@ -100,12 +104,15 @@ public sealed class FullscreenMonitorService : IDisposable
 
     private const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
     private const int QUNS_PRESENTATION_MODE = 4;
+    private const int GWL_STYLE = -16;
+    private const int WS_CAPTION = 0x00C00000;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
 
     [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int pquns);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 }

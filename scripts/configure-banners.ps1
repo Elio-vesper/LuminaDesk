@@ -32,14 +32,16 @@ if ($AppIds -and $AppIds.Count -gt 0) {
     $cfgPath = Join-Path $env:APPDATA "LuminaDesk\config.json"
     if (Test-Path $cfgPath) {
         $cfg = Get-Content $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
-        foreach ($app in ($cfg.notifications.primaryApps | Where-Object { $_.enabled -eq $true })) {
+        $apps = if ($cfg.notifications -and $cfg.notifications.primaryApps) { $cfg.notifications.primaryApps } else { @() }
+        foreach ($app in ($apps | Where-Object { $_.enabled -eq $true })) {
             if ($app.matchType -eq "preset" -and $presetMap.ContainsKey($app.id.ToLowerInvariant())) {
                 foreach ($u in $presetMap[$app.id.ToLowerInvariant()]) { [void]$targets.Add($u) }
             } elseif ($app.matchType -eq "umid" -and $app.umidPattern) {
                 [void]$targets.Add($app.umidPattern)
             }
         }
-    } else {
+    }
+    if ($targets.Count -eq 0) {
         foreach ($list in $presetMap.Values) {
             foreach ($u in $list) { [void]$targets.Add($u) }
         }

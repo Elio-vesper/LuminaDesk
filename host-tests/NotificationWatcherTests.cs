@@ -122,4 +122,51 @@ public class NotificationWatcherTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void Watcher_ReadsWalModeDatabaseAndIgnoresIndirectResourceDisplayNames()
+    {
+        var dbPath = CreateMockWpnDb();
+        var dir = Path.GetDirectoryName(dbPath)!;
+        try
+        {
+            using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+            {
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = """
+                    PRAGMA journal_mode=WAL;
+                    INSERT INTO NotificationHandler VALUES (3, 'OpenAI.Codex_2p2nqsd0c76g0!App', 'app:immersive');
+                    INSERT INTO HandlerAssets VALUES (3, 'DisplayName', 'ms-resource://OpenAI/AppName');
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            using var watcher = new NotificationWatcherService(dbPath);
+            watcher.Start();
+            var apps = watcher.DiscoverApps();
+            var codex = Assert.Single(apps, a => a.AppUmid == "OpenAI.Codex_2p2nqsd0c76g0!App");
+            Assert.False(codex.DisplayName.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal("Codex", codex.DisplayName);
+
+            using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+            {
+                conn.Open();
+                using var ins = conn.CreateCommand();
+                ins.CommandText = "INSERT INTO Notification VALUES (20, 3, 'toast', 134000000300000000, $p)";
+                ins.Parameters.AddWithValue("$p", Encoding.UTF8.GetBytes("<toast><visual><binding><text>WAL OK</text></binding></visual></toast>"));
+                ins.ExecuteNonQuery();
+            }
+
+            var received = new List<RawToastNotification>();
+            watcher.ToastReceived += t => received.Add(t);
+            watcher.PollNewToasts();
+            Assert.Single(received);
+            Assert.Equal("WAL OK", received[0].Lines[0]);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }

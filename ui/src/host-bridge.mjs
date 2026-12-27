@@ -25,7 +25,7 @@ export function createHostBridge() {
           try {
             fn(msg.payload);
           } catch (err) {
-            console.error("[WinDynamicIsland] event handler error:", msg.event, err);
+            console.error("[LuminaDesk] event handler error:", msg.event, err);
           }
         }
       }

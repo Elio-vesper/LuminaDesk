@@ -5,6 +5,8 @@ namespace LuminaDesk;
 
 public static class BackdropController
 {
+    private static readonly Dictionary<IntPtr, string> LastAppliedSig = new();
+
     public static bool IsWindowsTransparencyEnabled()
     {
         try
@@ -48,11 +50,24 @@ public static class BackdropController
         if (hwnd == IntPtr.Zero || width <= 0 || height <= 0) return;
 
         var mode = ResolveEffectiveMode(requestedMode, IsWindowsTransparencyEnabled());
+        var sig = $"{mode}:{width}:{height}:{cornerRadiusPx}:{tintArgb}";
+        if (LastAppliedSig.TryGetValue(hwnd, out var prev) && prev == sig)
+        {
+            return;
+        }
+        LastAppliedSig[hwnd] = sig;
+
         if (mode == "acrylic")
         {
             int diam = Math.Max(2, Math.Min(Math.Min(width, height), cornerRadiusPx * 2));
             var rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, diam, diam);
-            SetWindowRgn(hwnd, rgn, true);
+            if (rgn != IntPtr.Zero)
+            {
+                if (SetWindowRgn(hwnd, rgn, true) == 0)
+                {
+                    DeleteObject(rgn);
+                }
+            }
             SetAccent(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, 2, tintArgb);
         }
         else
@@ -121,6 +136,7 @@ public static class BackdropController
 
     [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateRoundRectRgn(int x1, int y1, int x2, int y2, int cx, int cy);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
     [DllImport("user32.dll")] private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
     [DllImport("user32.dll")] private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref WINDOWCOMPOSITIONATTRIBDATA data);
 }

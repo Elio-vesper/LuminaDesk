@@ -2,7 +2,12 @@ import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
 
 function esc(v) {
-  return String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function applyBarTheme(desktopMaterial) {
@@ -47,14 +52,24 @@ export async function bootTopBar() {
   const pending = new Map();
   if (window.chrome?.webview) {
     window.chrome.webview.addEventListener("message", (ev) => {
-      const msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
-      if (!msg) return;
+      let msg;
+      try {
+        msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
       if (msg.type === "response" && pending.has(msg.id)) {
         const fn = pending.get(msg.id);
         pending.delete(msg.id);
-        fn(msg.result);
+        fn(msg.error ? null : msg.result);
       } else if (msg.type === "event") {
-        if (msg.event === "config.changed" && msg.payload) {
+        if (msg.event === "topbar.closeMenu") {
+          if (state.menuOpen) {
+            state.menuOpen = false;
+            render();
+          }
+        } else if (msg.event === "config.changed" && msg.payload) {
           state.config = msg.payload;
           render();
         } else if (msg.event === "system.status" && msg.payload) {
@@ -161,6 +176,14 @@ export async function bootTopBar() {
       render();
     } else if (act === "exit-app") {
       callHost("app.exit", {});
+    }
+  });
+
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && state.menuOpen) {
+      state.menuOpen = false;
+      callHost("topbar.setExpanded", { expanded: false });
+      render();
     }
   });
 

@@ -1,11 +1,14 @@
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
 
+const SAFE_DOCK_ICON_RE = /^data:image\/(?:png|jpeg|webp|x-icon);base64,[A-Za-z0-9+/=]+$/;
+
 function esc(v) {
   return String(v ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function applyDockTheme(desktopMaterial) {
@@ -43,12 +46,17 @@ export async function bootDock() {
   const pending = new Map();
   if (window.chrome?.webview) {
     window.chrome.webview.addEventListener("message", (ev) => {
-      const msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
-      if (!msg) return;
+      let msg;
+      try {
+        msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
       if (msg.type === "response" && pending.has(msg.id)) {
         const fn = pending.get(msg.id);
         pending.delete(msg.id);
-        fn(msg.result);
+        fn(msg.error ? null : msg.result);
       } else if (msg.type === "event") {
         if (msg.event === "config.changed" && msg.payload) {
           state.config = msg.payload;
@@ -77,8 +85,9 @@ export async function bootDock() {
   }
 
   function renderIcon(item) {
-    if (item.iconDataUri) {
-      return `<img src="${item.iconDataUri}" alt="" draggable="false" />`;
+    const uri = String(item.iconDataUri || "").trim();
+    if (SAFE_DOCK_ICON_RE.test(uri)) {
+      return `<img src="${esc(uri)}" alt="" draggable="false" />`;
     }
     const ch = esc(String(item.name || "A").slice(0, 1).toUpperCase());
     return `<span class="dock-monogram">${ch}</span>`;

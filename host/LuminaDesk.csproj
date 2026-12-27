@@ -30,4 +30,9 @@
     <InternalsVisibleTo Include="LuminaDesk.Tests" />
   </ItemGroup>
 
+  <Target Name="EnsureUiBundlesBuilt" BeforeTargets="BeforeBuild">
+    <Error Condition="!Exists('..\ui\dist\index.html') or !Exists('..\ui\dist\desktop.html')"
+           Text="UI bundles missing in ..\ui\dist\. Run 'node ui/build.mjs' before building LuminaDesk." />
+  </Target>
+
 </Project>

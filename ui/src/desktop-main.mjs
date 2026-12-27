@@ -1,5 +1,9 @@
-import { buildCalendarGrid, classifyFileKind, renderFileTypeSvg } from "./desktop-core.mjs";
-import { createHostBridge } from "./host-bridge.mjs";
+import {
+  buildCalendarGrid,
+  classifyFileKind,
+  renderFileTypeSvg,
+  sanitizeIconDataUri,
+} from "./desktop-core.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
 
@@ -52,10 +56,10 @@ export async function bootDesktopCanvas() {
   const rootEl = document.getElementById("desktop-root");
   if (!rootEl) return;
 
-  const bridge = createHostBridge();
   const state = {
     osLocale: navigator.language || "zh-CN",
     config: null,
+    lastFoldersSig: "",
     folderPreviews: {}, // folderId -> Array<Entry>
     openFolderId: null,
     currentSubPath: null,
@@ -91,8 +95,9 @@ export async function bootDesktopCanvas() {
     if (kind === "archive" || kind === "folder") {
       return renderFileTypeSvg(kind, entry.name);
     }
-    if (entry.iconDataUri) {
-      return `<img src="${entry.iconDataUri}" alt="" draggable="false" />`;
+    const safeUri = sanitizeIconDataUri(entry.iconDataUri);
+    if (safeUri) {
+      return `<img src="${esc(safeUri)}" alt="" draggable="false" />`;
     }
     return renderFileTypeSvg(kind, entry.name);
   }
@@ -239,19 +244,8 @@ export async function bootDesktopCanvas() {
               <button type="button" class="modal-pill-btn" data-act="close-modals">×</button>
             </div>
             <input id="folder-search-input" type="text" class="modal-search" value="${esc(state.searchQuery)}" placeholder="${esc(t(locale, "desktopSearchFiles"))}" />
-            <div class="modal-items-grid">
-              ${apps.length === 0
-                ? `<div class="modal-empty">${esc(t(locale, "notifNoMatch"))}</div>`
-                : apps
-                    .map(
-                      (app, idx) => `
-                        <button type="button" class="folder-entry-btn" data-act="pick-installed-app" data-path="${esc(app.targetPath)}" data-name="${esc(app.name)}" data-idx="${idx}">
-                          <div class="entry-icon-wrap">${renderEntryIcon({ name: app.name, isDirectory: false, iconDataUri: app.iconDataUri })}</div>
-                          <span class="entry-label">${esc(app.name)}</span>
-                        </button>
-                      `,
-                    )
-                    .join("")}
+            <div id="modal-items-grid" class="modal-items-grid">
+              ${buildAppPickerItemsHtml(locale)}
             </div>
           </div>
         </div>
@@ -291,30 +285,64 @@ export async function bootDesktopCanvas() {
             </div>
           </div>
           <input id="folder-search-input" type="text" class="modal-search" value="${esc(state.searchQuery)}" placeholder="${esc(t(locale, "desktopSearchFiles"))}" />
-          <div class="modal-items-grid">
-            ${items.length === 0
-              ? `<div class="modal-empty">${esc(t(locale, "desktopEmptyFolder"))}</div>`
-              : items
-                  .map(
-                    (entry, idx) => `
-                      <button
-                        type="button"
-                        class="folder-entry-btn"
-                        data-act="${entry.isDirectory ? "enter-subdir" : "open-entry"}"
-                        data-path="${esc(entry.fullPath)}"
-                        data-index="${idx}"
-                      >
-                        ${!isDir ? `<span class="entry-remove-dot" data-act="remove-app-from-group" data-path="${esc(entry.fullPath)}">×</span>` : ""}
-                        <div class="entry-icon-wrap">${renderEntryIcon(entry)}</div>
-                        <span class="entry-label">${esc(entry.name)}</span>
-                      </button>
-                    `,
-                  )
-                  .join("")}
+          <div id="modal-items-grid" class="modal-items-grid">
+            ${buildFolderEntriesHtml(folder, locale)}
           </div>
         </div>
       </div>
     `;
+  }
+
+  function buildAppPickerItemsHtml(locale) {
+    const q = state.searchQuery.trim().toLowerCase();
+    const apps = state.installedApps.filter((a) => !q || a.name.toLowerCase().includes(q));
+    if (apps.length === 0) {
+      return `<div class="modal-empty">${esc(t(locale, "notifNoMatch"))}</div>`;
+    }
+    return apps
+      .map(
+        (app, idx) => `
+          <button type="button" class="folder-entry-btn" data-act="pick-installed-app" data-path="${esc(app.targetPath)}" data-name="${esc(app.name)}" data-idx="${idx}">
+            <div class="entry-icon-wrap">${renderEntryIcon({ name: app.name, isDirectory: false, iconDataUri: app.iconDataUri })}</div>
+            <span class="entry-label">${esc(app.name)}</span>
+          </button>
+        `,
+      )
+      .join("");
+  }
+
+  function buildFolderEntriesHtml(folder, locale) {
+    const q = state.searchQuery.trim().toLowerCase();
+    const isDir = folder.kind === "directory";
+    const rawItems = isDir
+      ? state.openEntries
+      : (folder.apps || []).map((a) => ({
+          name: a.name,
+          fullPath: a.targetPath,
+          isDirectory: false,
+          iconDataUri: a.iconDataUri || "",
+        }));
+    const items = q ? rawItems.filter((it) => it.name.toLowerCase().includes(q)) : rawItems;
+    if (items.length === 0) {
+      return `<div class="modal-empty">${esc(t(locale, "desktopEmptyFolder"))}</div>`;
+    }
+    return items
+      .map(
+        (entry, idx) => `
+          <button
+            type="button"
+            class="folder-entry-btn"
+            data-act="${entry.isDirectory ? "enter-subdir" : "open-entry"}"
+            data-path="${esc(entry.fullPath)}"
+            data-index="${idx}"
+          >
+            ${!isDir ? `<span class="entry-remove-dot" data-act="remove-app-from-group" data-path="${esc(entry.fullPath)}">×</span>` : ""}
+            <div class="entry-icon-wrap">${renderEntryIcon(entry)}</div>
+            <span class="entry-label">${esc(entry.name)}</span>
+          </button>
+        `,
+      )
+      .join("");
   }
 
   function render() {
@@ -346,18 +374,30 @@ export async function bootDesktopCanvas() {
   const reqMap = new Map();
   if (window.chrome?.webview) {
     window.chrome.webview.addEventListener("message", (ev) => {
-      const msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
-      if (!msg) return;
+      let msg;
+      try {
+        msg = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data;
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
       if (msg.type === "response" && reqMap.has(msg.id)) {
         const entry = reqMap.get(msg.id);
         reqMap.delete(msg.id);
-        entry.resolve(msg.result);
+        entry.resolve(msg.error ? null : msg.result);
       } else if (msg.type === "event") {
         if (msg.event === "config.changed" && msg.payload) {
           state.config = msg.payload;
-          refreshAllPreviews().then(render);
-        } else if (msg.event === "desktop.foldersChanged") {
-          refreshAllPreviews().then(render);
+          const nextSig = JSON.stringify(state.config?.desktop?.folders || []);
+          if (nextSig !== state.lastFoldersSig) {
+            state.lastFoldersSig = nextSig;
+            refreshAllPreviews().then(() => {
+              if (!state.openFolderId && !state.createModalOpen) render();
+            });
+          } else {
+            applyDesktopTheme(rootEl, state.config?.appearance?.desktopMaterial || "pearl");
+            if (!state.openFolderId && !state.createModalOpen) render();
+          }
         }
       }
     });
@@ -396,10 +436,12 @@ export async function bootDesktopCanvas() {
   }
 
   function saveDesktopFolders(nextFolders) {
+    if (!state.config || typeof state.config !== "object") return;
     state.config = {
       ...state.config,
-      desktop: { ...state.config.desktop, folders: nextFolders },
+      desktop: { ...(state.config.desktop || {}), folders: nextFolders },
     };
+    state.lastFoldersSig = JSON.stringify(nextFolders);
     sendHost("config.save", { config: state.config });
   }
 
@@ -537,11 +579,16 @@ export async function bootDesktopCanvas() {
 
   rootEl.addEventListener("input", (ev) => {
     if (ev.target?.id === "folder-search-input") {
-      const pos = ev.target.selectionStart;
       state.searchQuery = ev.target.value || "";
-      render();
-      const next = document.getElementById("folder-search-input");
-      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      const gridEl = document.getElementById("modal-items-grid");
+      if (!gridEl) return;
+      const locale = getLocale();
+      if (state.appPickerOpen) {
+        gridEl.innerHTML = buildAppPickerItemsHtml(locale);
+      } else {
+        const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
+        if (folder) gridEl.innerHTML = buildFolderEntriesHtml(folder, locale);
+      }
     }
   });
 
@@ -569,11 +616,10 @@ export async function bootDesktopCanvas() {
   if (init) {
     state.osLocale = init.osLocale || state.osLocale;
     state.config = init.config;
+    state.lastFoldersSig = JSON.stringify(state.config?.desktop?.folders || []);
     if (init.folderPreviews) state.folderPreviews = init.folderPreviews;
   }
   render();
-  // Keep unused import lint quiet
-  void bridge;
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {

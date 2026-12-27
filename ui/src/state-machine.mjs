@@ -39,7 +39,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     dock: true,
     autoHideDock: true,
     hideNativeDesktopIcons: true,
-    hideNativeTaskbar: true,
+    hideNativeTaskbar: false,
   }),
   desktop: Object.freeze({
     showClock: true,
@@ -178,7 +178,7 @@ export function normalizeConfig(raw) {
       hideNativeDesktopIcons:
         typeof rawMods.hideNativeDesktopIcons === "boolean" ? rawMods.hideNativeDesktopIcons : true,
       hideNativeTaskbar:
-        typeof rawMods.hideNativeTaskbar === "boolean" ? rawMods.hideNativeTaskbar : true,
+        typeof rawMods.hideNativeTaskbar === "boolean" ? rawMods.hideNativeTaskbar : false,
     },
     desktop: {
       showClock: typeof rawDesk.showClock === "boolean" ? rawDesk.showClock : true,

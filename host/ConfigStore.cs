@@ -124,7 +124,27 @@ public sealed class ConfigStore
                 ["dock"] = true,
                 ["autoHideDock"] = true,
                 ["hideNativeDesktopIcons"] = true,
-                ["hideNativeTaskbar"] = true,
+                ["hideNativeTaskbar"] = false,
+            },
+            ["notifications"] = new JsonObject
+            {
+                ["primaryApps"] = new JsonArray
+                {
+                    new JsonObject { ["id"] = "wechat", ["matchType"] = "preset", ["color"] = "#07C160", ["enabled"] = true },
+                    new JsonObject { ["id"] = "qq", ["matchType"] = "preset", ["color"] = "#12B7F5", ["enabled"] = true },
+                    new JsonObject { ["id"] = "chatgpt", ["matchType"] = "preset", ["color"] = "#10A37F", ["enabled"] = true },
+                    new JsonObject { ["id"] = "antigravity", ["matchType"] = "preset", ["color"] = "#818CF8", ["enabled"] = true },
+                },
+                ["allowOtherApps"] = false,
+                ["fullscreenPopout"] = true,
+                ["dnd"] = false,
+                ["alertDurationMs"] = 5000,
+            },
+            ["runningApps"] = new JsonObject
+            {
+                ["pinnedExes"] = new JsonArray(),
+                ["excludedKeys"] = new JsonArray(),
+                ["categories"] = new JsonObject { ["chat"] = true, ["media"] = true, ["game"] = true },
             },
             ["desktop"] = new JsonObject
             {

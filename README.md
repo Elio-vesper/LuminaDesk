@@ -18,7 +18,7 @@
 - **Fullscreen Awareness**: Automatically hides over fullscreen videos and games while optionally letting incoming alerts pop out without stealing keyboard focus.
 
 ### 2. Minimal Bento Desktop Canvas / 极简模块化桌面
-- Keeps your wallpaper clean by optionally hiding scattered Windows desktop icons (100% reversible) and presenting only:
+- Places an interactive translucent Bento layer cleanly behind normal windows over your desktop wallpaper, optionally hiding scattered Windows desktop icons (100% reversible from the Top Bar or System Tray) and presenting only:
   - **Clock Card (`大时钟卡片`)**
   - **Interactive Monthly Calendar Card (`月历卡片`)**
   - **Expandable Large Folder Cards (`大文件夹卡片`)**: Supports **both** live-linked real Windows folders (with subfolder browsing, search, and crisp macOS blue folder & **blue zipper archive icons** for `.zip` / `.7z` / `.rar` / `.tar` / `.gz`) **and** custom App Shortcut Groups!
@@ -26,7 +26,7 @@
 ### 3. macOS-Style Auto-Hide Top Bar & Floating Dock / 独立顶栏与底部 Dock
 - **Auto-Hide Top Menu Bar**: Frosted-glass top strip with clear center breathing room for the Dynamic Island, active foreground app name, quick system menu, Wi-Fi / Battery / Clock indicators.
 - **Auto-Hide Floating Dock**: Pinned + live running apps with active indicator dots, smooth spring hover magnification, click-to-focus/launch, and right-click Pin/Unpin.
-- **Guaranteed Reversible Native Shell Integration**: Safely restores the native Windows Taskbar and Desktop Icons automatically on exit, from the system tray menu, or via `scripts/restore-windows-shell.ps1`.
+- **Guaranteed Reversible Native Shell Integration**: Native Windows Taskbar hiding is opt-in inside **Settings -> Desktop UI** and automatically restores on normal exit, crash, session end, tray menu, or via `scripts/restore-windows-shell.ps1`.
 
 ### 4. Full Bilingual Localization / 全套中英双语
 - Auto-detects Windows display language on first launch and supports live switching between **简体中文** and **English** across the Dynamic Island, Desktop Canvas, Top Bar, Dock, and Windows System Tray.

@@ -46,6 +46,7 @@ public abstract class WebSurfaceForm : Form
         await WebView.EnsureCoreWebView2Async(env);
         var core = WebView.CoreWebView2;
         core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.IsZoomControlEnabled = false;
         core.Settings.IsPinchZoomEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
@@ -55,8 +56,9 @@ public abstract class WebSurfaceForm : Form
             CoreWebView2HostResourceAccessKind.Allow);
 
         core.WebMessageReceived += OnWebMessageReceived;
-        core.NavigationCompleted += (_, _) =>
+        core.NavigationCompleted += (_, navArgs) =>
         {
+            if (!navArgs.IsSuccess) return;
             _webReady = true;
             foreach (var raw in _queuedEvents)
             {

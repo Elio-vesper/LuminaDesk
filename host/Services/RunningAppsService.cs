@@ -138,6 +138,29 @@ public sealed class RunningAppsService : IDisposable
         }
     }
 
+    public static bool IsSafeHttpUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        return Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
+               (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+                uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static bool IsSafeAppUmid(string? umid)
+    {
+        if (string.IsNullOrWhiteSpace(umid)) return false;
+        var s = umid.Trim();
+        if (s.Length > 200) return false;
+        foreach (var ch in s)
+        {
+            if (!(char.IsLetterOrDigit(ch) || ch is '.' or '_' or '-' or '!' or '+'))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public bool ActivateApp(long? windowId, string? exePath, string? appUmid)
     {
         if (windowId.HasValue && windowId.Value != 0)
@@ -175,14 +198,14 @@ public sealed class RunningAppsService : IDisposable
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(appUmid))
+        if (IsSafeAppUmid(appUmid))
         {
             try
             {
                 Process.Start(new ProcessStartInfo
                 {
                     FileName = "explorer.exe",
-                    Arguments = $"shell:AppsFolder\\{appUmid}",
+                    Arguments = $"\"shell:AppsFolder\\{appUmid!.Trim()}\"",
                     UseShellExecute = true,
                 });
                 return true;
@@ -217,14 +240,11 @@ public sealed class RunningAppsService : IDisposable
         }
 
         if (string.Equals(activationType, "protocol", StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(launchArgs) &&
-            (launchArgs.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-             launchArgs.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-             launchArgs.Contains("://")))
+            IsSafeHttpUrl(launchArgs))
         {
             try
             {
-                Process.Start(new ProcessStartInfo { FileName = launchArgs, UseShellExecute = true });
+                Process.Start(new ProcessStartInfo { FileName = launchArgs!.Trim(), UseShellExecute = true });
                 return true;
             }
             catch

@@ -13,6 +13,20 @@ public sealed class IslandForm : WebSurfaceForm
     public event Action<string, string>? WindowFlashed;
     public event Action? DisplaySettingsChanged;
     public event Action? DrawerDeactivated;
+    public event Action? SessionEnding;
+
+    public void EnsureAboveTopBar()
+    {
+        if (IsDisposed || !IsHandleCreated || !Visible) return;
+        SetWindowPos(
+            Handle,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
 
     public IslandForm()
     {
@@ -139,6 +153,10 @@ public sealed class IslandForm : WebSurfaceForm
         {
             DisplaySettingsChanged?.Invoke();
         }
+        else if (m.Msg == WM_QUERYENDSESSION || m.Msg == WM_ENDSESSION)
+        {
+            SessionEnding?.Invoke();
+        }
 
         base.WndProc(ref m);
     }
@@ -156,11 +174,15 @@ public sealed class IslandForm : WebSurfaceForm
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_TOPMOST = 0x00000008;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
     private const uint SWP_NOOWNERZORDER = 0x0200;
     private const int WM_ACTIVATE = 0x0006;
     private const int WA_INACTIVE = 0;
+    private const int WM_QUERYENDSESSION = 0x0011;
+    private const int WM_ENDSESSION = 0x0016;
     private const int WM_DISPLAYCHANGE = 0x007E;
     private const int WM_DPICHANGED = 0x02E0;
     private const int HSHELL_FLASH = 0x8006;

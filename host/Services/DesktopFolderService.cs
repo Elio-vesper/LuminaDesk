@@ -161,11 +161,26 @@ public sealed class DesktopFolderService
     public bool OpenPath(string? targetPath)
     {
         if (string.IsNullOrWhiteSpace(targetPath)) return false;
+        var clean = targetPath.Trim();
+        if (clean.Contains("://", StringComparison.Ordinal)) return false;
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(clean);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (!File.Exists(fullPath) && !Directory.Exists(fullPath)) return false;
+
         try
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = targetPath,
+                FileName = fullPath,
                 UseShellExecute = true,
             });
             return true;
