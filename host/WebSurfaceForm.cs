@@ -1,0 +1,140 @@
+using System.Drawing;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace LuminaDesk;
+
+public abstract class WebSurfaceForm : Form
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    };
+
+    protected readonly WebView2 WebView;
+    private bool _webReady;
+    private readonly List<string> _queuedEvents = new();
+    private Func<WebSurfaceForm, string, JsonObject, Task<object?>>? _rpcHandler;
+
+    protected WebSurfaceForm()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Color.Black;
+        DoubleBuffered = true;
+
+        WebView = new WebView2
+        {
+            Dock = DockStyle.Fill,
+            DefaultBackgroundColor = Color.Transparent,
+        };
+        Controls.Add(WebView);
+    }
+
+    public async Task InitializeSurfaceAsync(
+        CoreWebView2Environment env,
+        string uiDir,
+        string entryHtml,
+        Func<WebSurfaceForm, string, JsonObject, Task<object?>> rpcHandler)
+    {
+        _rpcHandler = rpcHandler;
+        BackdropController.ExtendTransparentFrame(Handle);
+
+        await WebView.EnsureCoreWebView2Async(env);
+        var core = WebView.CoreWebView2;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.IsPinchZoomEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.SetVirtualHostNameToFolderMapping(
+            "lumina.local",
+            uiDir,
+            CoreWebView2HostResourceAccessKind.Allow);
+
+        core.WebMessageReceived += OnWebMessageReceived;
+        core.NavigationCompleted += (_, _) =>
+        {
+            _webReady = true;
+            foreach (var raw in _queuedEvents)
+            {
+                try { WebView.CoreWebView2?.PostWebMessageAsJson(raw); } catch { }
+            }
+            _queuedEvents.Clear();
+        };
+
+        core.Navigate($"https://lumina.local/{entryHtml}");
+    }
+
+    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (_rpcHandler is null) return;
+        try
+        {
+            var node = JsonNode.Parse(e.WebMessageAsJson) as JsonObject;
+            if (node is null) return;
+            var id = node["id"]?.GetValue<int>() ?? 0;
+            var cmd = node["cmd"]?.GetValue<string>() ?? "";
+            var payload = node["payload"] as JsonObject ?? new JsonObject();
+
+            object? result = null;
+            string? error = null;
+            try
+            {
+                result = await _rpcHandler(this, cmd, payload);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
+
+            if (id != 0 && !IsDisposed)
+            {
+                var resp = JsonSerializer.Serialize(new { type = "response", id, result, error }, JsonOpts);
+                PostRawJson(resp);
+            }
+        }
+        catch
+        {
+            // Ignore malformed messages.
+        }
+    }
+
+    public void PostEvent(string eventName, object? payload = null)
+    {
+        if (IsDisposed) return;
+        var json = JsonSerializer.Serialize(new { type = "event", @event = eventName, payload }, JsonOpts);
+        PostRawJson(json);
+    }
+
+    private void PostRawJson(string json)
+    {
+        if (IsDisposed) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(() => PostRawJson(json)); } catch { }
+            return;
+        }
+        if (!_webReady || WebView.CoreWebView2 is null)
+        {
+            if (_queuedEvents.Count < 40) _queuedEvents.Add(json);
+            return;
+        }
+        try
+        {
+            WebView.CoreWebView2.PostWebMessageAsJson(json);
+        }
+        catch
+        {
+            // Ignore if form is closing.
+        }
+    }
+
+    public Task<string?> EvalScriptAsync(string script)
+    {
+        if (IsDisposed || WebView.CoreWebView2 is null) return Task.FromResult<string?>(null);
+        return WebView.CoreWebView2.ExecuteScriptAsync(script)!;
+    }
+}

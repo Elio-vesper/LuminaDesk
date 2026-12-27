@@ -1,0 +1,122 @@
+using System;
+using System.IO;
+using LuminaDesk;
+using LuminaDesk.Services;
+using Xunit;
+
+namespace LuminaDesk.Tests;
+
+public class CoreServicesTests
+{
+    [Fact]
+    public void ToastXmlParser_ParsesHeaderBindingAndSubgroupLines()
+    {
+        var xml = """
+            <toast activationType="Foreground" launch="chat:42">
+              <header id="h1" title="WeChat" arguments="" />
+              <visual>
+                <binding template="ToastGeneric">
+                  <text>Design Team</text>
+                  <text>Alice: Updated deck</text>
+                  <group>
+                    <subgroup>
+                      <text>Extra note</text>
+                    </subgroup>
+                  </group>
+                </binding>
+              </visual>
+            </toast>
+            """;
+
+        var parsed = ToastXmlParser.Parse(xml);
+        Assert.Equal("WeChat", parsed.HeaderTitle);
+        Assert.Equal(new[] { "Design Team", "Alice: Updated deck", "Extra note" }, parsed.Lines);
+        Assert.Equal("chat:42", parsed.LaunchArgs);
+        Assert.Equal("Foreground", parsed.ActivationType);
+    }
+
+    [Fact]
+    public void ToastXmlParser_HandlesMalformedXmlWithoutThrowing()
+    {
+        var parsed = ToastXmlParser.Parse("<toast><broken");
+        Assert.Equal("", parsed.HeaderTitle);
+        Assert.Empty(parsed.Lines);
+    }
+
+    [Fact]
+    public void ConfigStore_SavesAtomicallyAndRecoversFromCorruptJson()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luminadesk-cfg-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(dir, "config.json");
+            var store = new ConfigStore(path);
+
+            Assert.Null(store.LoadOrNull());
+            store.SaveAtomic("""{"version":2,"ui":{"language":"zh-CN"}}""");
+            var loaded = store.LoadOrNull();
+            Assert.NotNull(loaded);
+            Assert.Equal("zh-CN", store.ReadLanguagePreference());
+
+            File.WriteAllText(path, "{corrupt json!!!");
+            Assert.Null(store.LoadOrNull());
+            Assert.Equal("auto", store.ReadLanguagePreference());
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Localization_ResolvesLocalesAndMaintainsFullParity()
+    {
+        Assert.Equal("zh-CN", Localization.ResolveLocale("auto", "zh-CN"));
+        Assert.Equal("zh-CN", Localization.ResolveLocale("auto", "zh-HK"));
+        Assert.Equal("en-US", Localization.ResolveLocale("auto", "ja-JP"));
+        Assert.Equal("en-US", Localization.ResolveLocale("en-US", "zh-CN"));
+        Assert.True(Localization.ValidateParity());
+
+        var zh = Localization.GetTrayStrings("zh-CN");
+        var en = Localization.GetTrayStrings("en-US");
+        Assert.False(string.IsNullOrWhiteSpace(zh.OpenSettings));
+        Assert.False(string.IsNullOrWhiteSpace(en.OpenSettings));
+        Assert.NotEqual(zh.OpenSettings, en.OpenSettings);
+    }
+
+    [Fact]
+    public void AssetExtractor_ExtractsAllEmbeddedSurfaceAssetsToHashedDir()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "luminadesk-assets-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var fakeAppBase = Path.Combine(tmp, "app");
+            var cacheRoot = Path.Combine(tmp, "cache");
+            Directory.CreateDirectory(fakeAppBase);
+
+            var uiDir = AssetExtractor.EnsureUiDirectory(fakeAppBase, cacheRoot);
+            foreach (var file in new[] { "index.html", "index.js", "desktop.html", "desktop.js", "topbar.html", "topbar.js", "dock.html", "dock.js" })
+            {
+                Assert.True(File.Exists(Path.Combine(uiDir, file)), $"Missing extracted asset {file}");
+            }
+
+            Assert.Equal(uiDir, AssetExtractor.EnsureUiDirectory(fakeAppBase, cacheRoot));
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+        }
+    }
+
+    [Fact]
+    public void ProcessFilter_IgnoresWindowsSystemBinariesAndKeepsUserDesktopApps()
+    {
+        Assert.True(ProcessFilter.IsIgnoredSystemProcess(@"C:\Windows\System32\svchost.exe"));
+        Assert.True(ProcessFilter.IsIgnoredSystemProcess(@"C:\Windows\explorer.exe"));
+        Assert.True(ProcessFilter.IsIgnoredSystemProcess(@"C:\Apps\LuminaDesk.exe"));
+        Assert.True(ProcessFilter.IsIgnoredSystemProcess(@"C:\Program Files\App\crashpad_handler.exe"));
+        Assert.False(ProcessFilter.IsIgnoredSystemProcess(@"C:\Apps\WeChat\Weixin.exe"));
+        Assert.False(ProcessFilter.IsIgnoredSystemProcess(@"D:\Games\Steam\steam.exe"));
+        Assert.Equal("weixin.exe", ProcessFilter.NormalizeExeKey(@"C:\Apps\WeChat\Weixin.exe"));
+    }
+}

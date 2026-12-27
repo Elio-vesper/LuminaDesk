@@ -1,0 +1,130 @@
+using System.Runtime.InteropServices;
+
+namespace LuminaDesk.Services;
+
+public sealed class ShellVisibilityService
+{
+    private bool _weHidTaskbar;
+    private bool _weHidDesktopIcons;
+
+    public void SetNativeTaskbarHidden(bool hidden)
+    {
+        try
+        {
+            int cmd = hidden ? SW_HIDE : SW_SHOW;
+            var primary = FindWindow("Shell_TrayWnd", null);
+            if (primary != IntPtr.Zero) ShowWindow(primary, cmd);
+
+            IntPtr secondary = IntPtr.Zero;
+            while (true)
+            {
+                secondary = FindWindowEx(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null);
+                if (secondary == IntPtr.Zero) break;
+                ShowWindow(secondary, cmd);
+            }
+            _weHidTaskbar = hidden;
+        }
+        catch
+        {
+            // Never crash on shell handle lookup failure.
+        }
+    }
+
+    public bool AreNativeDesktopIconsVisible()
+    {
+        var listView = FindDesktopListView();
+        return listView != IntPtr.Zero && IsWindowVisible(listView);
+    }
+
+    public void SetNativeDesktopIconsHidden(bool hidden)
+    {
+        try
+        {
+            var defView = FindShellDefView();
+            var listView = FindDesktopListView();
+            if (defView == IntPtr.Zero || listView == IntPtr.Zero) return;
+
+            bool currentlyVisible = IsWindowVisible(listView);
+            if (hidden && currentlyVisible)
+            {
+                SendMessage(defView, WM_COMMAND, new IntPtr(TOGGLE_DESKTOP_ICONS_CMD), IntPtr.Zero);
+                _weHidDesktopIcons = true;
+            }
+            else if (!hidden && !currentlyVisible)
+            {
+                SendMessage(defView, WM_COMMAND, new IntPtr(TOGGLE_DESKTOP_ICONS_CMD), IntPtr.Zero);
+                _weHidDesktopIcons = false;
+            }
+        }
+        catch
+        {
+            // Never throw.
+        }
+    }
+
+    public void ToggleNativeDesktopIcons()
+    {
+        SetNativeDesktopIconsHidden(AreNativeDesktopIconsVisible());
+    }
+
+    public void RestoreAll()
+    {
+        if (_weHidTaskbar) SetNativeTaskbarHidden(false);
+        if (_weHidDesktopIcons) SetNativeDesktopIconsHidden(false);
+    }
+
+    public void ForceRestoreNativeShell()
+    {
+        SetNativeTaskbarHidden(false);
+        SetNativeDesktopIconsHidden(false);
+    }
+
+    public void LockWorkstation()
+    {
+        LockWorkStation();
+    }
+
+    private static IntPtr FindShellDefView()
+    {
+        var progman = FindWindow("Progman", null);
+        if (progman != IntPtr.Zero)
+        {
+            var view = FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (view != IntPtr.Zero) return view;
+        }
+
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((hwnd, _) =>
+        {
+            var view = FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (view != IntPtr.Zero)
+            {
+                found = view;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    private static IntPtr FindDesktopListView()
+    {
+        var defView = FindShellDefView();
+        if (defView == IntPtr.Zero) return IntPtr.Zero;
+        return FindWindowEx(defView, IntPtr.Zero, "SysListView32", "FolderView");
+    }
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+    private const int SW_HIDE = 0;
+    private const int SW_SHOW = 5;
+    private const uint WM_COMMAND = 0x0111;
+    private const int TOGGLE_DESKTOP_ICONS_CMD = 0x7402;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool LockWorkStation();
+}

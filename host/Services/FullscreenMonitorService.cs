@@ -1,0 +1,111 @@
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace LuminaDesk.Services;
+
+public sealed record FullscreenState(bool IsFullscreen, bool IsPresentation);
+
+public sealed class FullscreenMonitorService : IDisposable
+{
+    private static readonly HashSet<string> ShellClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow",
+    };
+
+    private readonly Func<HashSet<IntPtr>> _ownHwndsProvider;
+    private readonly System.Threading.Timer _timer;
+    private FullscreenState _last = new(false, false);
+    private bool _disposed;
+
+    public event Action<FullscreenState>? Changed;
+
+    public FullscreenMonitorService(Func<HashSet<IntPtr>> ownHwndsProvider)
+    {
+        _ownHwndsProvider = ownHwndsProvider;
+        _timer = new System.Threading.Timer(_ => Poll(), null, 500, 500);
+    }
+
+    public FullscreenState QueryNow()
+    {
+        bool isPresentation = false;
+        bool qunsFullscreen = false;
+
+        if (SHQueryUserNotificationState(out int state) == 0)
+        {
+            isPresentation = state == QUNS_PRESENTATION_MODE;
+            qunsFullscreen = state == QUNS_RUNNING_D3D_FULL_SCREEN;
+        }
+
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || _ownHwndsProvider().Contains(fg))
+        {
+            return new FullscreenState(qunsFullscreen, isPresentation);
+        }
+
+        var cls = GetClassNameString(fg);
+        if (ShellClasses.Contains(cls))
+        {
+            return new FullscreenState(false, isPresentation);
+        }
+
+        bool rectFullscreen = false;
+        if (GetWindowRect(fg, out var rect))
+        {
+            var screen = Screen.FromHandle(fg);
+            var b = screen.Bounds;
+            rectFullscreen =
+                rect.Left <= b.Left + 2 &&
+                rect.Top <= b.Top + 2 &&
+                rect.Right >= b.Right - 2 &&
+                rect.Bottom >= b.Bottom - 2;
+        }
+
+        return new FullscreenState(qunsFullscreen || rectFullscreen, isPresentation);
+    }
+
+    private void Poll()
+    {
+        if (_disposed) return;
+        try
+        {
+            var next = QueryNow();
+            if (next != _last)
+            {
+                _last = next;
+                Changed?.Invoke(next);
+            }
+        }
+        catch
+        {
+            // Keep resilient.
+        }
+    }
+
+    private static string GetClassNameString(IntPtr hwnd)
+    {
+        var sb = new StringBuilder(128);
+        GetClassName(hwnd, sb, sb.Capacity);
+        return sb.ToString();
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _timer.Dispose();
+    }
+
+    private const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
+    private const int QUNS_PRESENTATION_MODE = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int pquns);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+}

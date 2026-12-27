@@ -1,0 +1,719 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using LuminaDesk.Services;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
+
+namespace LuminaDesk;
+
+public sealed record DockItemDto(
+    string Name,
+    string TargetPath,
+    string ExeKey,
+    string IconDataUri,
+    bool Pinned,
+    bool Running,
+    long? WindowId);
+
+public sealed class StateHub : ApplicationContext
+{
+    private readonly ConfigStore _configStore;
+    private readonly DesktopFolderService _desktopFolderService;
+    private readonly NotificationWatcherService _notificationWatcher;
+    private readonly RunningAppsService _runningAppsService;
+    private readonly FullscreenMonitorService _fullscreenService;
+    private readonly MediaSessionService _mediaService;
+    private readonly SystemStatusService _systemStatusService;
+    private readonly ShellVisibilityService _shellVisibility;
+
+    private readonly IslandForm _islandForm;
+    private readonly DesktopCanvasForm _desktopForm;
+    private readonly TopBarForm _topBarForm;
+    private readonly DockForm _dockForm;
+    private readonly TrayController _trayController;
+
+    private readonly System.Windows.Forms.Timer _edgeHoverTimer;
+    private readonly string _osLocale;
+    private JsonObject _config;
+    private RunningAppsSnapshot _latestRunning;
+    private FullscreenState _latestFullscreen = new(false, false);
+    private List<DockItemDto> _latestDockItems = new();
+    private long _topBarLastHoverTick;
+    private long _dockLastHoverTick;
+    private bool _disposing;
+
+    public StateHub()
+    {
+        _osLocale = CultureInfo.CurrentUICulture.Name;
+        _configStore = new ConfigStore();
+        _desktopFolderService = new DesktopFolderService();
+        _shellVisibility = new ShellVisibilityService();
+        _config = _configStore.LoadOrCreateDefault(_osLocale, () => _desktopFolderService.BuildDefaultSeedApps());
+
+        _islandForm = new IslandForm();
+        _desktopForm = new DesktopCanvasForm();
+        _topBarForm = new TopBarForm();
+        _dockForm = new DockForm();
+
+        Func<HashSet<IntPtr>> ownHwnds = () =>
+        {
+            var set = new HashSet<IntPtr>();
+            if (_islandForm.IsHandleCreated) set.Add(_islandForm.Handle);
+            if (_desktopForm.IsHandleCreated) set.Add(_desktopForm.Handle);
+            if (_topBarForm.IsHandleCreated) set.Add(_topBarForm.Handle);
+            if (_dockForm.IsHandleCreated) set.Add(_dockForm.Handle);
+            return set;
+        };
+
+        _notificationWatcher = new NotificationWatcherService();
+        _runningAppsService = new RunningAppsService(ownHwnds);
+        _fullscreenService = new FullscreenMonitorService(ownHwnds);
+        _mediaService = new MediaSessionService();
+        _systemStatusService = new SystemStatusService(ownHwnds);
+        _latestRunning = _runningAppsService.CaptureSnapshot();
+
+        var resolvedLocale = Localization.ResolveLocale(_configStore.ReadLanguagePreference(), _osLocale);
+        _trayController = new TrayController(
+            resolvedLocale,
+            StartupManager.IsEnabled(),
+            onOpenPanel: () => _islandForm.PostEvent("host.toggleDrawer"),
+            onOpenSettings: () => _islandForm.PostEvent("host.openSettings", new { section = "appearance" }),
+            onToggleDnd: () => _islandForm.PostEvent("host.toggleDnd"),
+            onToggleDesktopIcons: () => ToggleDesktopIconsFromShell(),
+            onRestoreNativeShell: () => RestoreNativeShellAndUpdateConfig(),
+            onToggleStartup: enabled => StartupManager.SetEnabled(enabled),
+            onResetAppearance: () => _islandForm.PostEvent("host.resetAppearance"),
+            onExit: () => ShutdownCleanly());
+
+        _edgeHoverTimer = new System.Windows.Forms.Timer { Interval = 80 };
+        _edgeHoverTimer.Tick += (_, _) => TickAutoHideEdges();
+
+        WireEvents();
+        _ = StartAsync();
+    }
+
+    private void WireEvents()
+    {
+        _islandForm.WindowFlashed += (exe, title) =>
+            _islandForm.PostEvent("window.flashed", new { exePath = exe, title });
+        _islandForm.DrawerDeactivated += () =>
+            _islandForm.PostEvent("host.closeDrawer");
+        _islandForm.DisplaySettingsChanged += OnDisplayChanged;
+
+        _notificationWatcher.ToastReceived += toast =>
+            _islandForm.PostEvent("notification.received", toast);
+
+        _runningAppsService.Changed += snap =>
+        {
+            _latestRunning = snap;
+            _islandForm.PostEvent("runningApps.changed", snap);
+            RebuildAndPushDockItems();
+        };
+
+        _fullscreenService.Changed += fs =>
+        {
+            _latestFullscreen = fs;
+            _islandForm.PostEvent("fullscreen.changed", fs);
+            RunOnUi(() => ApplyModuleVisibility());
+        };
+
+        _mediaService.Changed += sessions =>
+            _islandForm.PostEvent("media.changed", sessions);
+
+        _systemStatusService.Changed += status =>
+            _topBarForm.PostEvent("system.status", status);
+
+        SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => _shellVisibility.RestoreAll();
+        Application.ApplicationExit += (_, _) => _shellVisibility.RestoreAll();
+    }
+
+    private async Task StartAsync()
+    {
+        try
+        {
+            var uiDir = AssetExtractor.EnsureUiDirectory();
+            var userDataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "LuminaDesk",
+                "WebView2Data");
+            var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+
+            // Show base forms cleanly before initializing WebView2
+            _islandForm.Show();
+            _desktopForm.Show();
+            _desktopForm.SendToDesktopBottom();
+
+            await Task.WhenAll(
+                _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync),
+                _desktopForm.InitializeSurfaceAsync(env, uiDir, "desktop.html", HandleRpcAsync),
+                _topBarForm.InitializeSurfaceAsync(env, uiDir, "topbar.html", HandleRpcAsync),
+                _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync));
+
+            _notificationWatcher.Start();
+            await _mediaService.StartAsync();
+
+            RebuildAndPushDockItems();
+            ApplyModuleVisibility();
+            _edgeHoverTimer.Start();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"LuminaDesk failed to initialize WebView2:\n{ex.Message}",
+                "LuminaDesk",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            ShutdownCleanly();
+        }
+    }
+
+    private async Task<object?> HandleRpcAsync(WebSurfaceForm sender, string cmd, JsonObject payload)
+    {
+        switch (cmd)
+        {
+            case "init":
+            {
+                var mon = GetPrimaryMonitorDto();
+                var media = await _mediaService.GetSnapshotAsync();
+                _latestRunning = _runningAppsService.CaptureSnapshot();
+                _latestFullscreen = _fullscreenService.QueryNow();
+                return new
+                {
+                    config = _config,
+                    osLocale = _osLocale,
+                    primaryMonitor = mon,
+                    discoveredNotificationApps = _notificationWatcher.DiscoverApps(),
+                    runningApps = _latestRunning,
+                    mediaSessions = media,
+                    fullscreen = _latestFullscreen,
+                    startupEnabled = StartupManager.IsEnabled(),
+                    transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
+                };
+            }
+
+            case "desktop.init":
+            {
+                return new
+                {
+                    osLocale = _osLocale,
+                    config = _config,
+                    folderPreviews = BuildDesktopFolderPreviews(),
+                };
+            }
+
+            case "topbar.init":
+            {
+                return new
+                {
+                    osLocale = _osLocale,
+                    config = _config,
+                    status = _systemStatusService.QueryNow(),
+                };
+            }
+
+            case "dock.init":
+            {
+                RebuildAndPushDockItems();
+                return new
+                {
+                    config = _config,
+                    items = _latestDockItems,
+                };
+            }
+
+            case "window.sync":
+            {
+                RunOnUi(() =>
+                {
+                    _islandForm.ApplyWindowSync(
+                        left: payload["left"]?.GetValue<int>() ?? 0,
+                        top: payload["top"]?.GetValue<int>() ?? 0,
+                        width: payload["width"]?.GetValue<int>() ?? 200,
+                        height: payload["height"]?.GetValue<int>() ?? 60,
+                        visible: payload["visible"]?.GetValue<bool>() ?? true,
+                        ignoreCursor: payload["ignoreCursor"]?.GetValue<bool>() ?? false,
+                        interactiveFocus: payload["interactiveFocus"]?.GetValue<bool>() ?? false,
+                        backdropMode: payload["backdropMode"]?.GetValue<string>() ?? "transparent",
+                        cornerRadiusPx: payload["cornerRadiusPx"]?.GetValue<int>() ?? 14,
+                        tintArgb: payload["tintArgb"]?.GetValue<uint>() ?? 0);
+                });
+                return true;
+            }
+
+            case "config.save":
+            {
+                if (payload["config"] is JsonObject nextCfg)
+                {
+                    SaveAndBroadcastConfig(nextCfg, sender);
+                }
+                return true;
+            }
+
+            case "app.activate":
+            {
+                long? winId = payload["windowId"] is null ? null : payload["windowId"]!.GetValue<long>();
+                var exePath = payload["exePath"]?.GetValue<string>();
+                var umid = payload["appUmid"]?.GetValue<string>();
+                return _runningAppsService.ActivateApp(winId, exePath, umid);
+            }
+
+            case "notification.activate":
+            {
+                return _runningAppsService.ActivateNotification(
+                    payload["rawAppUmid"]?.GetValue<string>(),
+                    payload["rawLaunchArgs"]?.GetValue<string>(),
+                    payload["rawActivationType"]?.GetValue<string>(),
+                    payload["sourceHint"]?.GetValue<string>());
+            }
+
+            case "media.control":
+            {
+                var id = payload["id"]?.GetValue<string>() ?? "";
+                var action = payload["cmd"]?.GetValue<string>() ?? "toggle";
+                await _mediaService.ControlAsync(id, action);
+                return true;
+            }
+
+            case "startup.set":
+            {
+                bool enabled = payload["enabled"]?.GetValue<bool>() ?? false;
+                StartupManager.SetEnabled(enabled);
+                _trayController.SetStartupChecked(enabled);
+                return true;
+            }
+
+            case "apps.refresh":
+            {
+                _latestRunning = _runningAppsService.CaptureSnapshot();
+                RebuildAndPushDockItems();
+                return _latestRunning;
+            }
+
+            case "notifications.discover":
+            {
+                return _notificationWatcher.DiscoverApps();
+            }
+
+            case "desktop.listFolder":
+            {
+                var path = payload["path"]?.GetValue<string>();
+                var limit = payload["limit"]?.GetValue<int>() ?? 120;
+                return _desktopFolderService.ListFolder(path, limit);
+            }
+
+            case "desktop.openPath":
+            {
+                return _desktopFolderService.OpenPath(payload["path"]?.GetValue<string>());
+            }
+
+            case "desktop.discoverApps":
+            {
+                return _desktopFolderService.DiscoverInstalledApps();
+            }
+
+            case "desktop.pickFolder":
+            {
+                string? chosen = null;
+                RunOnUiSync(() =>
+                {
+                    using var dlg = new FolderBrowserDialog
+                    {
+                        UseDescriptionForTitle = true,
+                        Description = "Select a folder to pin to LuminaDesk",
+                    };
+                    if (dlg.ShowDialog(_desktopForm) == DialogResult.OK)
+                    {
+                        chosen = dlg.SelectedPath;
+                    }
+                });
+                return chosen;
+            }
+
+            case "dock.togglePin":
+            {
+                var name = payload["name"]?.GetValue<string>() ?? "";
+                var targetPath = payload["targetPath"]?.GetValue<string>() ?? "";
+                if (!string.IsNullOrWhiteSpace(targetPath))
+                {
+                    ToggleDockPin(name, targetPath);
+                }
+                return true;
+            }
+
+            case "topbar.setExpanded":
+            {
+                bool expanded = payload["expanded"]?.GetValue<bool>() ?? false;
+                RunOnUi(() => _topBarForm.SetMenuExpanded(expanded));
+                return true;
+            }
+
+            case "host.openSettings":
+            {
+                var section = payload["section"]?.GetValue<string>() ?? "appearance";
+                _islandForm.PostEvent("host.openSettings", new { section });
+                return true;
+            }
+
+            case "shell.toggleDesktopIcons":
+            {
+                ToggleDesktopIconsFromShell();
+                return true;
+            }
+
+            case "shell.restoreNative":
+            {
+                RestoreNativeShellAndUpdateConfig();
+                return true;
+            }
+
+            case "system.lock":
+            {
+                _shellVisibility.LockWorkstation();
+                return true;
+            }
+
+            case "app.exit":
+            {
+                RunOnUi(ShutdownCleanly);
+                return true;
+            }
+
+            default:
+                return null;
+        }
+    }
+
+    private void SaveAndBroadcastConfig(JsonObject nextCfg, WebSurfaceForm? origin)
+    {
+        _config = (JsonObject)nextCfg.DeepClone();
+        _configStore.SaveAtomic(_config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+        var langPref = _config["ui"]?["language"]?.GetValue<string>() ?? "auto";
+        var resolved = Localization.ResolveLocale(langPref, _osLocale);
+        RunOnUi(() =>
+        {
+            _trayController.UpdateLanguage(resolved);
+            ApplyModuleVisibility();
+        });
+
+        RebuildAndPushDockItems();
+
+        if (origin != _islandForm) _islandForm.PostEvent("config.changed", _config);
+        if (origin != _desktopForm) _desktopForm.PostEvent("config.changed", _config);
+        if (origin != _topBarForm) _topBarForm.PostEvent("config.changed", _config);
+        if (origin != _dockForm) _dockForm.PostEvent("config.changed", _config);
+    }
+
+    private void ToggleDockPin(string name, string targetPath)
+    {
+        var clone = (JsonObject)_config.DeepClone();
+        var dockObj = clone["dock"] as JsonObject ?? new JsonObject();
+        clone["dock"] = dockObj;
+        var pinned = dockObj["pinnedApps"] as JsonArray ?? new JsonArray();
+        dockObj["pinnedApps"] = pinned;
+
+        var key = ProcessFilter.NormalizeExeKey(targetPath);
+        int idx = -1;
+        for (int i = 0; i < pinned.Count; i++)
+        {
+            var p = pinned[i]?["targetPath"]?.GetValue<string>();
+            if (ProcessFilter.NormalizeExeKey(p).Equals(key, StringComparison.OrdinalIgnoreCase))
+            {
+                idx = i;
+                break;
+            }
+        }
+
+        if (idx >= 0)
+        {
+            pinned.RemoveAt(idx);
+        }
+        else
+        {
+            pinned.Add(new JsonObject
+            {
+                ["name"] = string.IsNullOrWhiteSpace(name) ? Path.GetFileNameWithoutExtension(targetPath) : name,
+                ["targetPath"] = targetPath,
+                ["iconDataUri"] = IconExtractor.ExtractDataUri(targetPath),
+            });
+        }
+
+        SaveAndBroadcastConfig(clone, null);
+    }
+
+    private void RebuildAndPushDockItems()
+    {
+        var items = new List<DockItemDto>();
+        var runningByExe = new Dictionary<string, WindowAppDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var w in _latestRunning.Windows)
+        {
+            var k = ProcessFilter.NormalizeExeKey(w.ExePath);
+            if (!string.IsNullOrEmpty(k) && !runningByExe.ContainsKey(k))
+            {
+                runningByExe[k] = w;
+            }
+        }
+
+        var pinnedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_config["dock"]?["pinnedApps"] is JsonArray arr)
+        {
+            foreach (var node in arr)
+            {
+                var path = node?["targetPath"]?.GetValue<string>() ?? "";
+                var name = node?["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path);
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                var key = ProcessFilter.NormalizeExeKey(path);
+                if (!pinnedKeys.Add(key)) continue;
+
+                runningByExe.TryGetValue(key, out var runWin);
+                var icon = node?["iconDataUri"]?.GetValue<string>();
+                if (string.IsNullOrEmpty(icon)) icon = runWin?.IconDataUri ?? IconExtractor.ExtractDataUri(path);
+
+                items.Add(new DockItemDto(
+                    Name: name,
+                    TargetPath: path,
+                    ExeKey: key,
+                    IconDataUri: icon ?? "",
+                    Pinned: true,
+                    Running: runWin is not null,
+                    WindowId: runWin?.WindowId));
+            }
+        }
+
+        foreach (var kv in runningByExe)
+        {
+            if (pinnedKeys.Contains(kv.Key)) continue;
+            items.Add(new DockItemDto(
+                Name: kv.Value.AppName,
+                TargetPath: kv.Value.ExePath,
+                ExeKey: kv.Key,
+                IconDataUri: kv.Value.IconDataUri,
+                Pinned: false,
+                Running: true,
+                WindowId: kv.Value.WindowId));
+            if (items.Count >= 18) break;
+        }
+
+        _latestDockItems = items;
+        _dockForm.PostEvent("dock.itemsChanged", items);
+        RunOnUi(() =>
+        {
+            if (_dockForm.Visible) _dockForm.SyncGeometry(items.Count);
+        });
+    }
+
+    private Dictionary<string, IReadOnlyList<DesktopEntryDto>> BuildDesktopFolderPreviews()
+    {
+        var map = new Dictionary<string, IReadOnlyList<DesktopEntryDto>>();
+        if (_config["desktop"]?["folders"] is not JsonArray arr) return map;
+        foreach (var node in arr)
+        {
+            var id = node?["id"]?.GetValue<string>();
+            var kind = node?["kind"]?.GetValue<string>();
+            var path = node?["path"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(id) && kind == "directory" && !string.IsNullOrEmpty(path))
+            {
+                map[id] = _desktopFolderService.ListFolder(path, 48);
+            }
+        }
+        return map;
+    }
+
+    private bool GetModuleBool(string key, bool fallback = true)
+    {
+        return _config["modules"]?[key]?.GetValue<bool>() ?? fallback;
+    }
+
+    private void ApplyModuleVisibility()
+    {
+        if (_disposing) return;
+
+        bool desktopOn = GetModuleBool("desktopCanvas", true);
+        if (desktopOn)
+        {
+            _desktopForm.SyncToPrimaryMonitor();
+            if (!_desktopForm.Visible) _desktopForm.Show();
+            _desktopForm.SendToDesktopBottom();
+        }
+        else if (_desktopForm.Visible)
+        {
+            _desktopForm.Hide();
+        }
+
+        _shellVisibility.SetNativeDesktopIconsHidden(GetModuleBool("hideNativeDesktopIcons", true));
+        _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
+
+        bool topBarOn = GetModuleBool("topBar", true) && !_latestFullscreen.IsFullscreen;
+        bool autoTop = GetModuleBool("autoHideTopBar", true);
+        if (!topBarOn)
+        {
+            _topBarForm.SetBarVisible(false);
+        }
+        else if (!autoTop)
+        {
+            _topBarForm.SetBarVisible(true);
+        }
+
+        bool dockOn = GetModuleBool("dock", true) && !_latestFullscreen.IsFullscreen;
+        bool autoDock = GetModuleBool("autoHideDock", true);
+        if (!dockOn)
+        {
+            _dockForm.SetDockVisible(false, _latestDockItems.Count);
+        }
+        else if (!autoDock)
+        {
+            _dockForm.SetDockVisible(true, _latestDockItems.Count);
+        }
+    }
+
+    private void TickAutoHideEdges()
+    {
+        if (_disposing || _latestFullscreen.IsFullscreen) return;
+        var screen = Screen.PrimaryScreen;
+        if (screen is null) return;
+
+        var pt = Cursor.Position;
+        var b = screen.Bounds;
+        long now = Environment.TickCount64;
+
+        // Top Bar auto-hide
+        if (GetModuleBool("topBar", true) && GetModuleBool("autoHideTopBar", true))
+        {
+            float dpiScale = _topBarForm.DeviceDpi / 96f;
+            int triggerZone = (int)Math.Round(6 * dpiScale);
+            int keepZone = (int)Math.Round((_topBarForm.MenuExpanded ? 270 : 46) * dpiScale);
+
+            if (pt.Y <= b.Top + triggerZone || (_topBarForm.Visible && pt.Y <= b.Top + keepZone))
+            {
+                _topBarLastHoverTick = now;
+                _topBarForm.SetBarVisible(true);
+            }
+            else if (_topBarForm.Visible && !_topBarForm.MenuExpanded && now - _topBarLastHoverTick > 450)
+            {
+                _topBarForm.SetBarVisible(false);
+            }
+        }
+
+        // Bottom Dock auto-hide
+        if (GetModuleBool("dock", true) && GetModuleBool("autoHideDock", true))
+        {
+            float dpiScale = _dockForm.DeviceDpi / 96f;
+            int triggerZone = (int)Math.Round(6 * dpiScale);
+            int keepZone = (int)Math.Round(108 * dpiScale);
+
+            if (pt.Y >= b.Bottom - triggerZone || (_dockForm.Visible && pt.Y >= b.Bottom - keepZone))
+            {
+                _dockLastHoverTick = now;
+                _dockForm.SetDockVisible(true, _latestDockItems.Count);
+            }
+            else if (_dockForm.Visible && now - _dockLastHoverTick > 450)
+            {
+                _dockForm.SetDockVisible(false, _latestDockItems.Count);
+            }
+        }
+    }
+
+    private void ToggleDesktopIconsFromShell()
+    {
+        var clone = (JsonObject)_config.DeepClone();
+        var mods = clone["modules"] as JsonObject ?? new JsonObject();
+        clone["modules"] = mods;
+        bool cur = mods["hideNativeDesktopIcons"]?.GetValue<bool>() ?? true;
+        mods["hideNativeDesktopIcons"] = !cur;
+        SaveAndBroadcastConfig(clone, null);
+    }
+
+    private void RestoreNativeShellAndUpdateConfig()
+    {
+        var clone = (JsonObject)_config.DeepClone();
+        var mods = clone["modules"] as JsonObject ?? new JsonObject();
+        clone["modules"] = mods;
+        mods["hideNativeDesktopIcons"] = false;
+        mods["hideNativeTaskbar"] = false;
+        _shellVisibility.ForceRestoreNativeShell();
+        SaveAndBroadcastConfig(clone, null);
+    }
+
+    private void OnDisplayChanged()
+    {
+        var mon = GetPrimaryMonitorDto();
+        _islandForm.PostEvent("monitors.changed", mon);
+        RunOnUi(() =>
+        {
+            _desktopForm.SyncToPrimaryMonitor();
+            if (_topBarForm.Visible) _topBarForm.SyncGeometry();
+            if (_dockForm.Visible) _dockForm.SyncGeometry(_latestDockItems.Count);
+        });
+    }
+
+    private void OnSystemDisplayChanged(object? sender, EventArgs e) => OnDisplayChanged();
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        _islandForm.PostEvent("transparency.changed", new
+        {
+            enabled = BackdropController.IsWindowsTransparencyEnabled(),
+        });
+    }
+
+    private static object GetPrimaryMonitorDto()
+    {
+        var b = Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        return new { left = b.Left, top = b.Top, width = b.Width, height = b.Height };
+    }
+
+    private void RunOnUi(Action action)
+    {
+        if (_disposing) return;
+        if (_islandForm.InvokeRequired)
+        {
+            try { _islandForm.BeginInvoke(action); } catch { }
+        }
+        else
+        {
+            action();
+        }
+    }
+
+    private void RunOnUiSync(Action action)
+    {
+        if (_disposing) return;
+        if (_islandForm.InvokeRequired)
+        {
+            _islandForm.Invoke(action);
+        }
+        else
+        {
+            action();
+        }
+    }
+
+    public void ShutdownCleanly()
+    {
+        if (_disposing) return;
+        _disposing = true;
+
+        _edgeHoverTimer.Stop();
+        _edgeHoverTimer.Dispose();
+        SystemEvents.DisplaySettingsChanged -= OnSystemDisplayChanged;
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+
+        _shellVisibility.RestoreAll();
+        _notificationWatcher.Dispose();
+        _runningAppsService.Dispose();
+        _fullscreenService.Dispose();
+        _mediaService.Dispose();
+        _systemStatusService.Dispose();
+        _trayController.Dispose();
+
+        try { _dockForm.Close(); } catch { }
+        try { _topBarForm.Close(); } catch { }
+        try { _desktopForm.Close(); } catch { }
+        try { _islandForm.Close(); } catch { }
+
+        ExitThread();
+    }
+}

@@ -1,0 +1,45 @@
+name: Build & Test LuminaDesk
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Run Frontend Unit Tests & Build UI Bundles
+        run: |
+          node --test ui/tests/*.test.mjs
+          node ui/build.mjs
+
+      - name: Run C# Host Unit Tests
+        run: dotnet test host-tests/LuminaDesk.Tests.csproj -c Release --verbosity normal
+
+      - name: Publish Single-File Release (Framework-Dependent)
+        run: >
+          dotnet publish host/LuminaDesk.csproj
+          -c Release -r win-x64 --self-contained false
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish/win-x64
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuminaDesk-win-x64
+          path: publish/win-x64/LuminaDesk.exe
