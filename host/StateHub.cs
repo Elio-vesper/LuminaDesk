@@ -298,10 +298,19 @@ public sealed class StateHub : ApplicationContext
 
             case "app.activate":
             {
-                long? winId = payload["windowId"] is null ? null : payload["windowId"]!.GetValue<long>();
+                long? winId = null;
+                if (payload["windowId"] is JsonValue jv)
+                {
+                    if (jv.TryGetValue<long>(out var l)) winId = l;
+                    else if (jv.TryGetValue<double>(out var d) && double.IsFinite(d)) winId = (long)Math.Round(d);
+                }
                 var exePath = payload["exePath"]?.GetValue<string>();
                 var umid = payload["appUmid"]?.GetValue<string>();
-                return _runningAppsService.ActivateApp(winId, exePath, umid);
+                // Dynamic Island "Running Apps" passes allowLaunchNew=false so it NEVER spawns a new duplicate app!
+                bool allowLaunchNew = ReadBool(payload, "allowLaunchNew", sender != _islandForm);
+                bool ok = false;
+                RunOnUiSync(() => ok = _runningAppsService.ActivateApp(winId, exePath, umid, allowLaunchNew));
+                return ok;
             }
 
             case "notification.activate":
@@ -654,7 +663,13 @@ public sealed class StateHub : ApplicationContext
                 var path = node?["targetPath"]?.GetValue<string>() ?? "";
                 var name = node?["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path);
                 if (string.IsNullOrWhiteSpace(path)) continue;
-                var key = ProcessFilter.NormalizeExeKey(path);
+                var resolvedForKey = path;
+                if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+                {
+                    var sc = IconExtractor.ResolveShortcutInfo(path);
+                    if (!string.IsNullOrWhiteSpace(sc.TargetPath)) resolvedForKey = sc.TargetPath;
+                }
+                var key = ProcessFilter.NormalizeExeKey(resolvedForKey);
                 if (!pinnedKeys.Add(key)) continue;
 
                 runningByExe.TryGetValue(key, out var runWin);

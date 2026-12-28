@@ -99,6 +99,7 @@ export function createHostBridge() {
         windowId: item?.windowId ?? null,
         exePath: item?.exePath || "",
         appUmid: item?.appUmid || "",
+        allowLaunchNew: false,
       }).catch(() => false);
     },
 

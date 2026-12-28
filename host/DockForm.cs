@@ -41,7 +41,7 @@ public sealed class DockForm : WebSurfaceForm
             baseLogicalW = Math.Max(baseLogicalW, 430);
         }
         int logicalW = Math.Clamp(baseLogicalW, 280, (int)(screen.Bounds.Width / dpiScale * 0.92));
-        int logicalH = StartMenuOpen ? 516 : 104;
+        int logicalH = StartMenuOpen ? 536 : 128;
         int physW = (int)Math.Round(logicalW * dpiScale);
         int physH = (int)Math.Round(logicalH * dpiScale);
         int left = screen.Bounds.Left + (screen.Bounds.Width - physW) / 2;

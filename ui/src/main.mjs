@@ -83,8 +83,8 @@ export async function bootLuminaIsland() {
     onRemovePrimaryNotif: (id) => store.removePrimaryNotifApp(id),
     onToggleExtraApps: () => store.toggleExtraApps(),
     onActivateApp: (item) => {
-      bridge.activateApp(item);
       store.closeDrawer();
+      setTimeout(() => bridge.activateApp(item), 25);
     },
     onTogglePinRunning: (item) => {
       store.togglePinRunningApp(item);

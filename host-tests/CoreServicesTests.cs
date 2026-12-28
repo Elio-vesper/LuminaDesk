@@ -151,4 +151,18 @@ public class CoreServicesTests
         Assert.StartsWith("data:image/png;base64,", uri);
         Assert.True(uri.Length > 200);
     }
+
+    [Fact]
+    public void RunningAppsService_DistinguishesTrayWakeAppsFromHeadlessDaemons()
+    {
+        Assert.True(RunningAppsService.IsSingleInstanceTrayWakeExe("weixin.exe"));
+        Assert.True(RunningAppsService.IsSingleInstanceTrayWakeExe("cloudmusic.exe"));
+        Assert.False(RunningAppsService.IsSingleInstanceTrayWakeExe("antigravity.exe"));
+        Assert.False(RunningAppsService.IsSingleInstanceTrayWakeExe("explorer.exe"));
+
+        Assert.True(RunningAppsService.IsLikelyBackgroundDaemon(@"C:\Apps\app\crashpad_handler.exe"));
+        Assert.True(RunningAppsService.IsLikelyBackgroundDaemon(@"C:\Apps\app\language_server_windows_x64.exe"));
+        Assert.False(RunningAppsService.IsLikelyBackgroundDaemon(@"D:\Weixin\Weixin.exe"));
+        Assert.False(RunningAppsService.IsLikelyBackgroundDaemon(@"D:\Apps\Blender\blender.exe"));
+    }
 }
