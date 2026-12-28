@@ -56,6 +56,7 @@ public sealed class StateHub : ApplicationContext
             _osLocale,
             () => _desktopFolderService.BuildDefaultSeedApps(),
             () => _desktopFolderService.BuildFavoriteAppsSeed());
+        _desktopFolderService.RefreshSavedAppIcons(_config);
 
         _islandForm = new IslandForm();
         _desktopForm = new DesktopCanvasForm();

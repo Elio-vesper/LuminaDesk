@@ -120,4 +120,35 @@ public class CoreServicesTests
         Assert.False(ProcessFilter.IsIgnoredSystemProcess(@"D:\Games\Steam\steam.exe"));
         Assert.Equal("weixin.exe", ProcessFilter.NormalizeExeKey(@"C:\Apps\WeChat\Weixin.exe"));
     }
+
+    [Fact]
+    public void DesktopFolderService_FiltersFolderShortcutsAndOemPromoStubs()
+    {
+        // Directory shortcuts must not pollute All Apps Launchpad
+        Assert.True(DesktopFolderService.IsFilteredAppShortcut("Physics Notes", @"D:\Work\Physics", "", targetIsDirectory: true));
+        // Lenovo cloud promo dynamic tiles must be excluded
+        Assert.True(DesktopFolderService.IsFilteredAppShortcut(
+            "PromoVideo",
+            @"C:\Program Files (x86)\Lenovo\LeAppStore\LeASDyTile.exe",
+            @"C:\ProgramData\Lenovo\LeAppStore\DyTRepo\4507_cloud.ico",
+            targetIsDirectory: false));
+        // Help/docs/uninstallers must be excluded
+        Assert.True(DesktopFolderService.IsFilteredAppShortcut("App Help", @"C:\Apps\App\help.html", "", targetIsDirectory: false));
+        Assert.True(DesktopFolderService.IsFilteredAppShortcut("Uninstall Tool", @"C:\Apps\App\uninst.exe", "", targetIsDirectory: false));
+        // Genuine apps (including UWP/MSIX shortcuts with empty targetPath) must pass through
+        Assert.False(DesktopFolderService.IsFilteredAppShortcut("ChatGPT", "", "", targetIsDirectory: false));
+        Assert.False(DesktopFolderService.IsFilteredAppShortcut("Blender 5.3", @"D:\Apps\Blender\blender-launcher.exe", "", targetIsDirectory: false));
+    }
+
+    [Fact]
+    public void IconExtractor_ParsesIconLocationAndExtractsSystemExecutableIcon()
+    {
+        Assert.Equal(@"C:\Apps\demo.ico", IconExtractor.ParseIconLocationPath("\"C:\\Apps\\demo.ico\",0"));
+        Assert.Equal("", IconExtractor.ParseIconLocationPath(",0"));
+
+        var notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
+        var uri = IconExtractor.ExtractDataUri(notepad);
+        Assert.StartsWith("data:image/png;base64,", uri);
+        Assert.True(uri.Length > 200);
+    }
 }

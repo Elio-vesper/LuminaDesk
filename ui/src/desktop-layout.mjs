@@ -1,9 +1,9 @@
 export const WIDGET_CONSTRAINTS = Object.freeze({
-  clock: Object.freeze({ minW: 220, minH: 112, maxW: 720, maxH: 340, defW: 420, defH: 176 }),
-  calendar: Object.freeze({ minW: 260, minH: 270, maxW: 520, maxH: 560, defW: 306, defH: 382 }),
-  folder: Object.freeze({ minW: 132, minH: 146, maxW: 420, maxH: 450, defW: 158, defH: 174 }),
-  favapps: Object.freeze({ minW: 210, minH: 160, maxW: 460, maxH: 380, defW: 278, defH: 226 }),
-  allapps: Object.freeze({ minW: 144, minH: 148, maxW: 360, maxH: 360, defW: 178, defH: 174 }),
+  clock: Object.freeze({ minW: 240, minH: 130, maxW: 720, maxH: 380, defW: 440, defH: 250 }),
+  calendar: Object.freeze({ minW: 280, minH: 300, maxW: 680, maxH: 740, defW: 490, defH: 500 }),
+  folder: Object.freeze({ minW: 120, minH: 120, maxW: 420, maxH: 450, defW: 154, defH: 174 }),
+  favapps: Object.freeze({ minW: 260, minH: 200, maxW: 680, maxH: 520, defW: 490, defH: 360 }),
+  allapps: Object.freeze({ minW: 260, minH: 190, maxW: 680, maxH: 520, defW: 490, defH: 340 }),
 });
 
 const PAD_X = 12;
@@ -12,6 +12,10 @@ const PAD_BOTTOM = 20;
 
 function getBounds(kind) {
   return WIDGET_CONSTRAINTS[kind] || WIDGET_CONSTRAINTS.folder;
+}
+
+function clampNum(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
 }
 
 export function clampWidgetRect(rect, kind, viewportW = 1600, viewportH = 900) {
@@ -33,55 +37,80 @@ export function clampWidgetRect(rect, kind, viewportW = 1600, viewportH = 900) {
   return { x, y, w, h };
 }
 
+function computeWingMetrics(vw, vh) {
+  const mx = Math.round(clampNum(vw * 0.044, 34, 76));
+  const wingW = Math.round(clampNum(vw * 0.312, 340, 540));
+  const topSafe = 68;
+  const bottomSafe = 92;
+  const availH = Math.max(360, vh - topSafe - bottomSafe);
+  const wingH = Math.min(availH, Math.round(vh * 0.76));
+  const startY = Math.round(topSafe + (availH - wingH) / 2);
+  const gap = 16;
+  return { mx, wingW, wingH, startY, gap };
+}
+
 export function getDefaultWidgetRect(kind, index = 0, viewportW = 1600, viewportH = 900, widgetId = "") {
   const vw = Math.max(400, Number(viewportW) || 1600);
   const vh = Math.max(320, Number(viewportH) || 900);
-  const b = getBounds(kind);
+  const { mx, wingW, wingH, startY, gap } = computeWingMetrics(vw, vh);
 
-  // Center: 3D Dimensional Clock
+  // Center: Recessed Giant Sculpted 3D Clock
   if (kind === "clock") {
+    const w = Math.round(clampNum(vw * 0.27, 290, 520));
+    const h = Math.round(clampNum(vh * 0.30, 210, 320));
     return clampWidgetRect(
-      { x: Math.round((vw - b.defW) / 2), y: Math.round((vh - b.defH) / 2) - 24, w: b.defW, h: b.defH },
+      { x: Math.round((vw - w) / 2), y: Math.round(vh * 0.5 - h * 0.54), w, h },
       "clock",
       vw,
       vh,
     );
   }
 
-  // Top-Left: Anniversary & Important Days Calendar
+  const calH = Math.round(wingH * 0.665);
+
+  // Left Wing Upper: Giant Sculpted 3D Anniversary Calendar
   if (kind === "calendar") {
-    return clampWidgetRect({ x: 32, y: 56, w: b.defW, h: b.defH }, "calendar", vw, vh);
+    return clampWidgetRect({ x: mx, y: startY, w: wingW, h: calH }, "calendar", vw, vh);
   }
 
-  // Top-Right: Favorite Quick Apps (Antigravity, ChatGPT, QQ, WeChat, Steam, Bilibili)
+  const favH = Math.round(wingH * 0.50);
+
+  // Right Wing Upper: Enlarged Favorite Quick Apps (3x2)
   if (kind === "favapps" || widgetId === "folder:fav-apps") {
-    const fb = WIDGET_CONSTRAINTS.favapps;
-    return clampWidgetRect({ x: vw - fb.defW - 32, y: 56, w: fb.defW, h: fb.defH }, "favapps", vw, vh);
+    return clampWidgetRect({ x: vw - mx - wingW, y: startY, w: wingW, h: favH }, "favapps", vw, vh);
   }
 
-  // Bottom-Right: All Apps Launchpad Hub
+  // Right Wing Lower: Enlarged All Apps Live Preview Hub (4x2 + Launchpad)
   if (kind === "allapps" || widgetId === "folder:all-apps") {
-    const ab = WIDGET_CONSTRAINTS.allapps;
+    const allY = startY + favH + gap;
+    const allH = Math.max(190, wingH - favH - gap);
+    return clampWidgetRect({ x: vw - mx - wingW, y: allY, w: wingW, h: allH }, "allapps", vw, vh);
+  }
+
+  // Left Wing Lower: 3 Flush-Aligned Smart Collection Cards (Folders, Word, PDF)
+  const smartY = startY + calH + gap;
+  const smartH = Math.max(132, wingH - calH - gap);
+  const smartW = Math.floor((wingW - gap * 2) / 3);
+  const idx = Math.max(0, Number(index) || 0);
+  if (idx < 3) {
+    const extraW = idx === 2 ? wingW - smartW * 3 - gap * 2 : 0;
     return clampWidgetRect(
-      { x: vw - ab.defW - 32, y: vh - ab.defH - 36, w: ab.defW, h: ab.defH },
-      "allapps",
+      { x: mx + idx * (smartW + gap), y: smartY, w: smartW + extraW, h: smartH },
+      "folder",
       vw,
       vh,
     );
   }
 
-  // Bottom-Left: 3 Compact Smart Modules (Folders, Word, PDF) + any extra user folders
-  const bottomY = vh - b.defH - 36;
-  const stepX = b.defW + 16;
-  const idx = Math.max(0, Number(index) || 0);
-  if (idx < 3) {
-    return clampWidgetRect({ x: 32 + idx * stepX, y: bottomY, w: b.defW, h: b.defH }, "folder", vw, vh);
-  }
-
-  // Extra custom folders neatly stack right above the bottom-left row
+  // Extra custom folders neatly stack above the lower row
   const extraIdx = idx - 3;
   return clampWidgetRect(
-    { x: 32 + (extraIdx % 3) * stepX, y: Math.max(56, bottomY - (b.defH + 18) * (Math.floor(extraIdx / 3) + 1)), w: b.defW, h: b.defH },
+    {
+      x: mx + (extraIdx % 3) * (smartW + gap),
+      y: Math.max(startY, smartY - (smartH + gap) * (Math.floor(extraIdx / 3) + 1)),
+      w: smartW,
+      h: smartH,
+    },
     "folder",
     vw,
     vh,

@@ -26,6 +26,11 @@ export function getFileExtension(name) {
 export function classifyFileKind(item) {
   if (!item) return "file";
   if (item.isDirectory) return "folder";
+  if (item.isApp) {
+    const low = String(item.name || "").toLowerCase();
+    if (low.includes("chatgpt") || low.includes("codex")) return "chatgpt";
+    return "app";
+  }
   const ext = getFileExtension(item.name);
   if (ARCHIVE_EXTS.has(ext)) return "archive";
   if (ext === "pdf") return "pdf";
@@ -94,6 +99,48 @@ export function renderFileTypeSvg(kind, fileName = "") {
       <!-- Format pill -->
       <rect x="17" y="42.5" width="30" height="11" rx="5.5" fill="rgba(255,255,255,0.92)"/>
       <text x="32" y="50.3" text-anchor="middle" fill="#0063D1" font-size="8.2" font-weight="800" font-family="Segoe UI, sans-serif">${label}</text>
+    </svg>`;
+  }
+
+  if (kind === "chatgpt") {
+    return `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <rect width="64" height="64" rx="16" fill="#10A37F"/>
+      <g fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="32" cy="32" r="7.2"/>
+        <path d="M32 13.5c4.8 0 8.6 3.8 8.6 8.6v6M48.1 22.8c2.4 4.1.9 9.4-3.2 11.8l-5.2 2.9M48.1 41.2c-2.4 4.1-7.7 5.6-11.8 3.2l-5.2-3M32 50.5c-4.8 0-8.6-3.8-8.6-8.6v-6M15.9 41.2c-2.4-4.1-.9-9.4 3.2-11.8l5.2-2.9M15.9 22.8c2.4-4.1 7.7-5.6 11.8-3.2l5.2 3"/>
+      </g>
+    </svg>`;
+  }
+
+  if (kind === "word-hero") {
+    const uid = svgGradSeq++;
+    return `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="wordHero${uid}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#4EA1FF"/>
+          <stop offset="100%" stop-color="#1D4ED8"/>
+        </linearGradient>
+      </defs>
+      <rect x="8" y="6" width="48" height="52" rx="11" fill="url(#wordHero${uid})"/>
+      <path d="M20 21h24M20 29h24M20 37h16" stroke="rgba(255,255,255,0.34)" stroke-width="3.2" stroke-linecap="round"/>
+      <rect x="10" y="22" width="30" height="30" rx="8" fill="#1E40AF" stroke="rgba(255,255,255,0.42)" stroke-width="1.3"/>
+      <text x="25" y="43" text-anchor="middle" fill="#FFFFFF" font-size="18.5" font-weight="800" font-family="Segoe UI, sans-serif">W</text>
+    </svg>`;
+  }
+
+  if (kind === "pdf-hero") {
+    const uid = svgGradSeq++;
+    return `<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="pdfHero${uid}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#F87171"/>
+          <stop offset="100%" stop-color="#DC2626"/>
+        </linearGradient>
+      </defs>
+      <rect x="8" y="6" width="48" height="52" rx="11" fill="url(#pdfHero${uid})"/>
+      <path d="M20 20h24M20 28h16" stroke="rgba(255,255,255,0.40)" stroke-width="3.2" stroke-linecap="round"/>
+      <rect x="13" y="33" width="38" height="19" rx="7" fill="#991B1B" stroke="rgba(255,255,255,0.38)" stroke-width="1.2"/>
+      <text x="32" y="46.5" text-anchor="middle" fill="#FFFFFF" font-size="13.5" font-weight="800" font-family="Segoe UI, sans-serif">PDF</text>
     </svg>`;
   }
 

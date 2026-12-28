@@ -26,6 +26,35 @@ public sealed class DesktopFolderService
         ".doc", ".docx", ".rtf", ".wps",
     };
 
+    private static readonly HashSet<string> NonAppTargetExts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".html", ".htm", ".rtf", ".txt", ".pdf", ".chm", ".url", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".md",
+    };
+
+    private static readonly string[] IgnoredNameKeywords =
+    {
+        "Uninstall", "卸载", "Help", "帮助", "Readme", "读我", "Manual", "用户指南", "新机手册",
+        "从早期版本", "将设置重置为默认值", "输出 AutoCAD", "输入 AutoCAD", "参照管理器",
+        "附着数字签名", "属性标签编制程序", "启动语音服务", "我的产品", "Website", "官网",
+    };
+
+    private static readonly string[] IgnoredTargetMarkers =
+    {
+        "LeASDyTile.exe",
+        @"\LeAppStore\DyTRepo\",
+        "_cloud.ico",
+        "LenovoUserGuide",
+        "LenovoAppStoreNotify",
+        "AdMigrator.exe",
+        "DwgCheckStandards.exe",
+        "AdRefMan.exe",
+        "AcSignApply.exe",
+        "uninst.exe",
+        "unins000.exe",
+        "unins001.exe",
+        "uninstall.exe",
+    };
+
     private static bool IsSystemJunkName(string name)
     {
         return string.IsNullOrWhiteSpace(name) ||
@@ -34,6 +63,36 @@ public sealed class DesktopFolderService
                name.StartsWith("~$", StringComparison.Ordinal) ||
                name.StartsWith("$", StringComparison.Ordinal) ||
                name.StartsWith(".", StringComparison.Ordinal);
+    }
+
+    public static bool IsFilteredAppShortcut(string name, string targetPath, string iconFilePath, bool targetIsDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(name) || targetIsDirectory) return true;
+
+        foreach (var kw in IgnoredNameKeywords)
+        {
+            if (name.Contains(kw, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        foreach (var marker in IgnoredTargetMarkers)
+        {
+            if ((!string.IsNullOrEmpty(targetPath) && targetPath.Contains(marker, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrEmpty(iconFilePath) && iconFilePath.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(targetPath))
+        {
+            var ext = Path.GetExtension(targetPath);
+            if (!string.IsNullOrEmpty(ext) && NonAppTargetExts.Contains(ext))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public IReadOnlyList<DesktopEntryDto> ListFolder(string? dirPath, int limit = 120)
@@ -218,15 +277,17 @@ public sealed class DesktopFolderService
 
     public IReadOnlyList<InstalledAppDto> DiscoverInstalledApps(int maxCount = 120)
     {
+        // Prefer Start Menu shortcuts first (cleaner app icons & fewer folder shortcuts), then Desktop.
         var roots = new[]
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
             Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
             Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
         };
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var results = new List<InstalledAppDto>();
 
         foreach (var root in roots)
@@ -244,14 +305,29 @@ public sealed class DesktopFolderService
                 {
                     var name = Path.GetFileNameWithoutExtension(lnk);
                     if (string.IsNullOrWhiteSpace(name)) continue;
-                    if (name.Contains("Uninstall", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("卸载", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("Help", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("Readme", StringComparison.OrdinalIgnoreCase))
+
+                    var sc = IconExtractor.ResolveShortcutInfo(lnk);
+                    bool targetIsDir = !string.IsNullOrEmpty(sc.TargetPath) && Directory.Exists(sc.TargetPath);
+                    if (IsFilteredAppShortcut(name, sc.TargetPath, sc.IconFilePath, targetIsDir))
                     {
                         continue;
                     }
-                    if (!seen.Add(name)) continue;
+
+                    // If shortcut points to a classic filesystem file that no longer exists, skip dead shortcut
+                    if (!string.IsNullOrEmpty(sc.TargetPath) && !File.Exists(sc.TargetPath))
+                    {
+                        continue;
+                    }
+
+                    if (!seenNames.Add(name)) continue;
+                    if (!string.IsNullOrEmpty(sc.TargetPath) &&
+                        !sc.TargetPath.EndsWith("pythonw.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !sc.TargetPath.EndsWith("cmd.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !seenTargets.Add(sc.TargetPath))
+                    {
+                        continue;
+                    }
+
                     results.Add(new InstalledAppDto(name, lnk, IconExtractor.ExtractDataUri(lnk)));
                     if (results.Count >= maxCount) break;
                 }
@@ -265,6 +341,42 @@ public sealed class DesktopFolderService
 
         results.Sort((a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name));
         return results;
+    }
+
+    public void RefreshSavedAppIcons(JsonObject config)
+    {
+        if (config["desktop"]?["folders"] is JsonArray folders)
+        {
+            foreach (var node in folders)
+            {
+                if (node?["apps"] is not JsonArray apps) continue;
+                foreach (var app in apps)
+                {
+                    if (app is not JsonObject appObj) continue;
+                    var path = appObj["targetPath"]?.GetValue<string>();
+                    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+                    var fresh = IconExtractor.ExtractDataUri(path);
+                    if (!string.IsNullOrEmpty(fresh))
+                    {
+                        appObj["iconDataUri"] = fresh;
+                    }
+                }
+            }
+        }
+        if (config["dock"]?["pinnedApps"] is JsonArray pinned)
+        {
+            foreach (var app in pinned)
+            {
+                if (app is not JsonObject appObj) continue;
+                var path = appObj["targetPath"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) continue;
+                var fresh = IconExtractor.ExtractDataUri(path);
+                if (!string.IsNullOrEmpty(fresh))
+                {
+                    appObj["iconDataUri"] = fresh;
+                }
+            }
+        }
     }
 
     public List<JsonObject> BuildFavoriteAppsSeed()
