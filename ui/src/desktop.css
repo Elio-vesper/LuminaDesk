@@ -171,6 +171,21 @@ body {
   opacity: 1;
 }
 
+/* Locked Desktop Mode: Zero Accidental Drags or Resize Corners */
+.desktop-stage[data-locked="true"] .desktop-widget {
+  cursor: default;
+}
+
+.desktop-stage[data-locked="true"] .smart-hero-card,
+.desktop-stage[data-locked="true"] .large-folder-card,
+.desktop-stage[data-locked="true"] .all-apps-card {
+  cursor: pointer;
+}
+
+.desktop-stage[data-locked="true"] .widget-resize-handle {
+  display: none !important;
+}
+
 /* Center Recessed Giant Sculpted 3D Clock (Completely Frameless!) */
 .clock-3d {
   background: transparent;
@@ -973,4 +988,75 @@ body {
 @keyframes modal-pop {
   from { opacity: 0; transform: scale(0.92) translateY(8px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* Zero-Clutter Right-Click Context Menu & Transient Status Toast */
+.desk-ctx-menu {
+  position: fixed;
+  width: 224px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 80;
+  animation: modal-pop 150ms var(--desk-ease) both;
+}
+
+.desk-ctx-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #F8FAFC;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 11px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.desk-ctx-item:hover {
+  background: rgba(56, 189, 248, 0.22);
+}
+
+.desk-ctx-ico {
+  width: 18px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.desk-ctx-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 4px 6px;
+}
+
+.desk-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #F8FAFC;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px);
+  z-index: 85;
+  pointer-events: none;
+  animation: fade-in 160ms ease both;
 }

@@ -106,6 +106,7 @@ public sealed class ConfigStore
             {
                 ["showClock"] = true,
                 ["showCalendar"] = true,
+                ["locked"] = false,
                 ["transparentInk"] = "light",
                 ["layout"] = new JsonObject(),
                 ["importantDays"] = new JsonArray(),
@@ -185,12 +186,17 @@ public sealed class ConfigStore
             {
                 ["showClock"] = true,
                 ["showCalendar"] = true,
+                ["locked"] = false,
                 ["transparentInk"] = "light",
                 ["layout"] = new JsonObject(),
                 ["importantDays"] = new JsonArray(),
                 ["folders"] = BuildStarterDesktopModules(isZh, favAppsFactory),
             };
             root["desktop"] = desk;
+        }
+        if (desk["locked"] is null)
+        {
+            desk["locked"] = false;
         }
         if (desk["importantDays"] is not JsonArray)
         {

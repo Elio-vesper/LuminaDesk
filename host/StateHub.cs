@@ -79,12 +79,16 @@ public sealed class StateHub : ApplicationContext
 
         var resolvedLocale = Localization.ResolveLocale(_configStore.ReadLanguagePreference(), _osLocale);
         _settingsForm.UpdateTitle(resolvedLocale);
+        bool initialDeskLocked = _config["desktop"]?["locked"]?.GetValue<bool>() ?? false;
         _trayController = new TrayController(
             resolvedLocale,
             StartupManager.IsEnabled(),
+            initialDeskLocked,
             onOpenPanel: () => _islandForm.PostEvent("host.toggleDrawer"),
             onOpenSettings: () => RunOnUi(() => OpenSettingsWindow("island")),
             onToggleDnd: () => _islandForm.PostEvent("host.toggleDnd"),
+            onToggleDesktopLocked: locked => SetDesktopLockedFromShell(locked),
+            onResetDesktopLayout: () => ResetDesktopLayoutFromShell(),
             onToggleDesktopIcons: () => ToggleDesktopIconsFromShell(),
             onRestoreNativeShell: () => RestoreNativeShellAndUpdateConfig(),
             onToggleStartup: enabled => StartupManager.SetEnabled(enabled),
@@ -579,9 +583,11 @@ public sealed class StateHub : ApplicationContext
 
         var langPref = _config["ui"]?["language"]?.GetValue<string>() ?? "auto";
         var resolved = Localization.ResolveLocale(langPref, _osLocale);
+        bool deskLocked = _config["desktop"]?["locked"]?.GetValue<bool>() ?? false;
         RunOnUi(() =>
         {
             _trayController.UpdateLanguage(resolved);
+            _trayController.SetDesktopLockedChecked(deskLocked);
             _settingsForm.UpdateTitle(resolved);
             ApplyModuleVisibility();
         });
@@ -592,6 +598,31 @@ public sealed class StateHub : ApplicationContext
         if (origin != _desktopForm) _desktopForm.PostEvent("config.changed", _config);
         if (origin != _dockForm) _dockForm.PostEvent("config.changed", _config);
         if (origin != _settingsForm && _settingsInitialized) _settingsForm.PostEvent("config.changed", _config);
+    }
+
+    private void SetDesktopLockedFromShell(bool locked)
+    {
+        var clone = (JsonObject)_config.DeepClone();
+        var desk = clone["desktop"] as JsonObject ?? new JsonObject();
+        clone["desktop"] = desk;
+        desk["locked"] = locked;
+        SaveAndBroadcastConfig(clone, null);
+    }
+
+    private void ResetDesktopLayoutFromShell()
+    {
+        var clone = (JsonObject)_config.DeepClone();
+        var desk = clone["desktop"] as JsonObject ?? new JsonObject();
+        clone["desktop"] = desk;
+        desk["layout"] = new JsonObject();
+        if (desk["folders"] is JsonArray folders)
+        {
+            foreach (var f in folders)
+            {
+                if (f is JsonObject fo) fo.Remove("rect");
+            }
+        }
+        SaveAndBroadcastConfig(clone, null);
     }
 
     private void OpenSettingsWindow(string section)

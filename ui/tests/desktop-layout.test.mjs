@@ -5,6 +5,7 @@ import {
   applyDragDelta,
   applyResizeDelta,
 } from "../src/desktop-layout.mjs";
+import { normalizeConfig } from "../src/state-machine.mjs";
 
 test("resolveWidgetRect places clock in center, calendar top-left, 3 modules bottom-left, fav-apps top-right, all-apps bottom-right", () => {
   const vw = 1707;
@@ -50,4 +51,13 @@ test("applyResizeDelta respects min/max constraints and viewport boundaries", ()
 
   const grown = applyResizeDelta(start, 800, 800, "clock", 1600, 900);
   assert.ok(grown.w <= 720 && grown.h <= 380);
+});
+
+test("normalizeConfig preserves desktop.locked boolean and defaults to false", () => {
+  const defCfg = normalizeConfig({});
+  assert.equal(defCfg.desktop.locked, false);
+
+  const lockedCfg = normalizeConfig({ desktop: { locked: true, layout: { clock: { x: 10, y: 20, w: 300, h: 150 } } } });
+  assert.equal(lockedCfg.desktop.locked, true);
+  assert.equal(lockedCfg.desktop.layout.clock.x, 10);
 });

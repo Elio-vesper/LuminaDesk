@@ -48,6 +48,7 @@ export async function bootSettingsApp() {
     notifSearch: "",
     dockSearch: "",
     newFolderTitle: "",
+    layoutResetFeedback: false,
   };
 
   let seq = 5000;
@@ -298,6 +299,23 @@ export async function bootSettingsApp() {
       ` : ""}
 
       <div class="set-card">
+        <div class="set-row">
+          <div class="set-row-text">
+            <span class="set-row-label">${esc(t(locale, "desktopLockLayout"))}</span>
+            <span class="set-row-sub">${esc(t(locale, "desktopLockLayoutSub"))}</span>
+          </div>
+          <button type="button" class="set-switch" role="switch" data-act="toggle-desk-widget" data-key="locked" aria-checked="${desk.locked ? "true" : "false"}"><span class="set-switch-thumb"></span></button>
+        </div>
+        <div class="set-row">
+          <div class="set-row-text">
+            <span class="set-row-label">${esc(t(locale, "desktopResetLayout"))}</span>
+            <span class="set-row-sub">${esc(t(locale, "desktopResetLayoutSub"))}</span>
+          </div>
+          <button type="button" class="set-btn set-btn-primary" data-act="reset-layout">${esc(t(locale, state.layoutResetFeedback ? "desktopResetDone" : "desktopResetBtn"))}</button>
+        </div>
+      </div>
+
+      <div class="set-card">
         ${switches
           .map(
             ([key, labelKey, checked, act]) => `
@@ -308,10 +326,6 @@ export async function bootSettingsApp() {
             `,
           )
           .join("")}
-        <div class="set-row">
-          <span class="set-row-label">${esc(t(locale, "desktopResetLayout"))}</span>
-          <button type="button" class="set-btn" data-act="reset-layout">${esc(t(locale, "desktopResetLayout"))}</button>
-        </div>
       </div>
 
       <div class="set-card set-card-pad">
@@ -699,8 +713,21 @@ export async function bootSettingsApp() {
       scheduleSave({ ...state.config, desktop: { ...state.config.desktop, [k]: !state.config.desktop[k] } });
       renderFull();
     } else if (act === "reset-layout") {
-      scheduleSave({ ...state.config, desktop: { ...state.config.desktop, layout: {} } });
+      const cleanedFolders = (state.config.desktop.folders || []).map((f) => {
+        if (!f || typeof f !== "object") return f;
+        const { rect: _drop, ...rest } = f;
+        return rest;
+      });
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, layout: {}, folders: cleanedFolders },
+      });
+      state.layoutResetFeedback = true;
       renderFull();
+      setTimeout(() => {
+        state.layoutResetFeedback = false;
+        if (state.section === "modules") renderFull();
+      }, 1800);
     } else if (act === "add-dir-folder") {
       const picked = await callHost("desktop.pickFolder", {});
       if (!picked) return;

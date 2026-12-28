@@ -147,9 +147,23 @@ export async function bootDesktopCanvas() {
     eventDraftRepeat: true,
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
+    ctxMenu: null, // { x, y }
+    toastText: "",
   };
 
   let suppressNextClickUntil = 0;
+  let toastTimer = null;
+
+  function showToast(text) {
+    state.toastText = text;
+    if (toastTimer) clearTimeout(toastTimer);
+    render();
+    toastTimer = setTimeout(() => {
+      toastTimer = null;
+      state.toastText = "";
+      render();
+    }, 1700);
+  }
 
   function getLocale() {
     return resolveLocale(state.config?.ui?.language || "auto", state.osLocale);
@@ -655,18 +669,55 @@ export async function bootDesktopCanvas() {
     `;
   }
 
+  function renderContextMenuHtml() {
+    if (!state.ctxMenu) return "";
+    const locale = getLocale();
+    const isLocked = Boolean(state.config?.desktop?.locked);
+    const { w, h } = getViewport();
+    const menuW = 224;
+    const menuH = 132;
+    const left = Math.max(12, Math.min(w - menuW - 12, state.ctxMenu.x));
+    const top = Math.max(48, Math.min(h - menuH - 12, state.ctxMenu.y));
+
+    return `
+      <div class="desk-ctx-menu" data-stop="true" style="left:${left}px;top:${top}px;">
+        <button type="button" class="desk-ctx-item" data-act="ctx-toggle-lock">
+          <span class="desk-ctx-ico">${isLocked ? "🔓" : "🔒"}</span>
+          <span>${esc(t(locale, isLocked ? "desktopUnlockMenu" : "desktopLockMenu"))}</span>
+        </button>
+        <button type="button" class="desk-ctx-item" data-act="ctx-reset-layout">
+          <span class="desk-ctx-ico">↺</span>
+          <span>${esc(t(locale, "desktopResetLayout"))}</span>
+        </button>
+        <div class="desk-ctx-sep"></div>
+        <button type="button" class="desk-ctx-item" data-act="ctx-open-settings">
+          <span class="desk-ctx-ico">⚙</span>
+          <span>${esc(t(locale, "desktopOpenControlCenter"))}</span>
+        </button>
+      </div>
+    `;
+  }
+
+  function renderToastHtml() {
+    if (!state.toastText) return "";
+    return `<div class="desk-toast" role="status">${esc(state.toastText)}</div>`;
+  }
+
   function render() {
     applyDesktopTheme(
       rootEl,
       state.config?.appearance?.desktopMaterial || "transparent",
       state.config?.desktop?.transparentInk || "light",
     );
+    rootEl.dataset.locked = state.config?.desktop?.locked ? "true" : "false";
 
     rootEl.innerHTML = `
       ${renderClockHtml()}
       ${renderCalendarHtml()}
       ${renderFolderCardsHtml()}
       ${renderExpandedModalHtml()}
+      ${renderContextMenuHtml()}
+      ${renderToastHtml()}
     `;
   }
 
@@ -790,8 +841,12 @@ export async function bootDesktopCanvas() {
   let activeInteraction = null;
 
   rootEl.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0 || state.openFolderId || state.eventModalOpen) return;
-    if (ev.target.closest(".cal-btn, .cal-cell, .cal-event-del, .fav-app-tile")) return;
+    if (state.ctxMenu && !ev.target.closest(".desk-ctx-menu")) {
+      state.ctxMenu = null;
+      render();
+    }
+    if (ev.button !== 0 || state.openFolderId || state.eventModalOpen || state.config?.desktop?.locked) return;
+    if (ev.target.closest(".cal-btn, .cal-cell, .cal-event-del, .fav-app-tile, .desk-ctx-menu")) return;
 
     const widgetEl = ev.target.closest(".desktop-widget");
     if (!widgetEl) return;
@@ -875,13 +930,52 @@ export async function bootDesktopCanvas() {
   rootEl.addEventListener("pointerup", finishInteraction);
   rootEl.addEventListener("pointercancel", finishInteraction);
 
+  rootEl.addEventListener("contextmenu", (ev) => {
+    if (state.openFolderId || state.eventModalOpen) return;
+    ev.preventDefault();
+    state.ctxMenu = { x: Math.round(ev.clientX), y: Math.round(ev.clientY) };
+    render();
+  });
+
   rootEl.addEventListener("click", async (ev) => {
     if (Date.now() < suppressNextClickUntil) return;
     const stopEl = ev.target.closest("[data-stop]");
     const actEl = ev.target.closest("[data-act]");
-    if (!actEl) return;
+    if (!actEl) {
+      if (state.ctxMenu) {
+        state.ctxMenu = null;
+        render();
+      }
+      return;
+    }
     const act = actEl.dataset.act;
     if (act === "close-modals" && stopEl && actEl !== ev.target) return;
+
+    if (act === "ctx-toggle-lock") {
+      ev.stopPropagation();
+      const nextLocked = !state.config?.desktop?.locked;
+      state.ctxMenu = null;
+      saveDesktopSection({ locked: nextLocked });
+      showToast(t(getLocale(), nextLocked ? "desktopLockedToast" : "desktopUnlockedToast"));
+      return;
+    } else if (act === "ctx-reset-layout") {
+      ev.stopPropagation();
+      state.ctxMenu = null;
+      const cleanedFolders = (state.config?.desktop?.folders || []).map((f) => {
+        if (!f || typeof f !== "object") return f;
+        const { rect: _drop, ...rest } = f;
+        return rest;
+      });
+      saveDesktopSection({ layout: {}, folders: cleanedFolders });
+      showToast(t(getLocale(), "desktopResetToast"));
+      return;
+    } else if (act === "ctx-open-settings") {
+      ev.stopPropagation();
+      state.ctxMenu = null;
+      render();
+      sendHost("host.openSettings", { section: "modules" });
+      return;
+    }
 
     if (act === "cal-prev") {
       state.calMonth -= 1;
@@ -1046,12 +1140,19 @@ export async function bootDesktopCanvas() {
   });
 
   window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && (state.openFolderId || state.eventModalOpen)) {
-      state.openFolderId = null;
-      state.eventModalOpen = false;
-      state.appPickerOpen = false;
-      syncModalFocus();
-      render();
+    if (ev.key === "Escape") {
+      if (state.ctxMenu) {
+        state.ctxMenu = null;
+        render();
+        return;
+      }
+      if (state.openFolderId || state.eventModalOpen) {
+        state.openFolderId = null;
+        state.eventModalOpen = false;
+        state.appPickerOpen = false;
+        syncModalFocus();
+        render();
+      }
     }
   });
 

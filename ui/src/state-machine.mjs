@@ -43,6 +43,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     desktop: Object.freeze({
       showClock: true,
       showCalendar: true,
+      locked: false,
       transparentInk: "light",
       layout: Object.freeze({}),
       importantDays: Object.freeze([]),
@@ -183,6 +184,7 @@ export function normalizeConfig(raw) {
     desktop: {
       showClock: typeof rawDesk.showClock === "boolean" ? rawDesk.showClock : true,
       showCalendar: typeof rawDesk.showCalendar === "boolean" ? rawDesk.showCalendar : true,
+      locked: typeof rawDesk.locked === "boolean" ? rawDesk.locked : false,
       transparentInk: rawDesk.transparentInk === "dark" ? "dark" : "light",
       layout: rawDesk.layout && typeof rawDesk.layout === "object" ? { ...rawDesk.layout } : {},
       importantDays: Array.isArray(rawDesk.importantDays)

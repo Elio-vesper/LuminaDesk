@@ -11,6 +11,8 @@ public sealed class TrayController : IDisposable
     private readonly ToolStripMenuItem _itemOpenPanel;
     private readonly ToolStripMenuItem _itemOpenSettings;
     private readonly ToolStripMenuItem _itemDnd;
+    private readonly ToolStripMenuItem _itemLockLayout;
+    private readonly ToolStripMenuItem _itemResetLayout;
     private readonly ToolStripMenuItem _itemToggleIcons;
     private readonly ToolStripMenuItem _itemRestoreShell;
     private readonly ToolStripMenuItem _itemStartup;
@@ -21,9 +23,12 @@ public sealed class TrayController : IDisposable
     public TrayController(
         string initialLocale,
         bool startupEnabled,
+        bool desktopLocked,
         Action onOpenPanel,
         Action onOpenSettings,
         Action onToggleDnd,
+        Action<bool> onToggleDesktopLocked,
+        Action onResetDesktopLayout,
         Action onToggleDesktopIcons,
         Action onRestoreNativeShell,
         Action<bool> onToggleStartup,
@@ -41,6 +46,12 @@ public sealed class TrayController : IDisposable
 
         _itemDnd = new ToolStripMenuItem();
         _itemDnd.Click += (_, _) => onToggleDnd();
+
+        _itemLockLayout = new ToolStripMenuItem { CheckOnClick = true, Checked = desktopLocked };
+        _itemLockLayout.Click += (_, _) => onToggleDesktopLocked(_itemLockLayout.Checked);
+
+        _itemResetLayout = new ToolStripMenuItem();
+        _itemResetLayout.Click += (_, _) => onResetDesktopLayout();
 
         _itemToggleIcons = new ToolStripMenuItem();
         _itemToggleIcons.Click += (_, _) => onToggleDesktopIcons();
@@ -61,6 +72,9 @@ public sealed class TrayController : IDisposable
         {
             _itemOpenPanel,
             _itemOpenSettings,
+            new ToolStripSeparator(),
+            _itemLockLayout,
+            _itemResetLayout,
             new ToolStripSeparator(),
             _itemDnd,
             _itemToggleIcons,
@@ -93,6 +107,8 @@ public sealed class TrayController : IDisposable
         _itemOpenPanel.Text = s.OpenPanel;
         _itemOpenSettings.Text = s.OpenSettings;
         _itemDnd.Text = s.ToggleDnd;
+        _itemLockLayout.Text = s.LockDesktopLayout;
+        _itemResetLayout.Text = s.ResetDesktopLayout;
         _itemToggleIcons.Text = s.ToggleDesktopIcons;
         _itemRestoreShell.Text = s.RestoreNativeShell;
         _itemStartup.Text = s.LaunchAtStartup;
@@ -103,6 +119,11 @@ public sealed class TrayController : IDisposable
     public void SetStartupChecked(bool enabled)
     {
         _itemStartup.Checked = enabled;
+    }
+
+    public void SetDesktopLockedChecked(bool locked)
+    {
+        _itemLockLayout.Checked = locked;
     }
 
     private static Icon CreateBrandedIcon()
