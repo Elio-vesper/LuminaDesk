@@ -1,3 +1,4 @@
+import { applyGlobalUiFont } from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
 
@@ -199,6 +200,7 @@ export async function bootDock() {
 
   function render() {
     const locale = getLocale();
+    applyGlobalUiFont(state.config?.appearance?.uiFont || "");
     applyDockTheme(state.config?.appearance?.desktopMaterial || "transparent");
     const showStart = state.config?.modules?.showDockStart !== false;
     const pinned = state.items.filter((i) => i.pinned);

@@ -72,6 +72,7 @@ public sealed class ConfigStore
                 ["scale"] = 1.0,
                 ["idleLength"] = 1.45,
                 ["desktopMaterial"] = "transparent",
+                ["uiFont"] = "",
             },
             ["modules"] = new JsonObject
             {
@@ -108,6 +109,25 @@ public sealed class ConfigStore
                 ["showCalendar"] = true,
                 ["locked"] = false,
                 ["transparentInk"] = "light",
+                ["clockStyle"] = "liquid-glass",
+                ["clockFont"] = "",
+                ["loveTimer"] = new JsonObject
+                {
+                    ["enabled"] = false,
+                    ["startIso"] = "",
+                    ["label"] = isZh ? "与你相伴的第" : "Together for",
+                    ["mode"] = "full",
+                },
+                ["filmstrip"] = new JsonObject
+                {
+                    ["enabled"] = false,
+                    ["style"] = "C",
+                    ["speed"] = 1.0,
+                    ["paused"] = false,
+                    ["pauseOnFullscreen"] = true,
+                    ["watchFolder"] = "",
+                    ["photos"] = new JsonArray(),
+                },
                 ["layout"] = new JsonObject(),
                 ["importantDays"] = new JsonArray(),
                 ["folders"] = folders,
@@ -194,9 +214,44 @@ public sealed class ConfigStore
             };
             root["desktop"] = desk;
         }
+        if (root["appearance"] is JsonObject app && app["uiFont"] is null)
+        {
+            app["uiFont"] = "";
+        }
         if (desk["locked"] is null)
         {
             desk["locked"] = false;
+        }
+        if (desk["clockStyle"] is null)
+        {
+            desk["clockStyle"] = "liquid-glass";
+        }
+        if (desk["clockFont"] is null)
+        {
+            desk["clockFont"] = "";
+        }
+        if (desk["loveTimer"] is not JsonObject)
+        {
+            desk["loveTimer"] = new JsonObject
+            {
+                ["enabled"] = false,
+                ["startIso"] = "",
+                ["label"] = isZh ? "与你相伴的第" : "Together for",
+                ["mode"] = "full",
+            };
+        }
+        if (desk["filmstrip"] is not JsonObject)
+        {
+            desk["filmstrip"] = new JsonObject
+            {
+                ["enabled"] = false,
+                ["style"] = "C",
+                ["speed"] = 1.0,
+                ["paused"] = false,
+                ["pauseOnFullscreen"] = true,
+                ["watchFolder"] = "",
+                ["photos"] = new JsonArray(),
+            };
         }
         if (desk["importantDays"] is not JsonArray)
         {

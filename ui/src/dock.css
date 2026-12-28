@@ -1,4 +1,19 @@
+@font-face {
+  font-family: "LuminaLiYe";
+  src: local("狸叶黑体"), local("LeeeafHei"), local("LeeeafHei-Regular"), local("Microsoft YaHei UI");
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "LuminaLiYe";
+  src: local("Microsoft YaHei UI Bold"), local("狸叶黑体"), local("LeeeafHei");
+  font-weight: 700;
+  font-style: normal;
+}
+
 :root {
+  --lumina-ui-font: "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
   --dock-bg: rgba(246, 249, 253, 0.72);
   --dock-sheet-bg: rgba(249, 251, 255, 0.93);
   --dock-border: rgba(15, 23, 42, 0.12);
@@ -20,7 +35,7 @@ html, body {
   height: 100%;
   overflow: hidden;
   background: transparent;
-  font-family: "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
+  font-family: var(--lumina-ui-font);
   user-select: none;
   -webkit-font-smoothing: antialiased;
 }

@@ -11,6 +11,7 @@ const BUNDLES = [
     modules: [
       "i18n.mjs",
       "theme-engine.mjs",
+      "desktop-filmstrip.mjs",
       "message-parser.mjs",
       "running-apps.mjs",
       "state-machine.mjs",
@@ -29,6 +30,7 @@ const BUNDLES = [
       "theme-engine.mjs",
       "desktop-core.mjs",
       "desktop-layout.mjs",
+      "desktop-filmstrip.mjs",
       "host-bridge.mjs",
       "desktop-main.mjs",
     ],
@@ -38,7 +40,7 @@ const BUNDLES = [
     html: "dock.html",
     css: "dock.css",
     jsOut: "dock.js",
-    modules: ["i18n.mjs", "theme-engine.mjs", "dock-main.mjs"],
+    modules: ["i18n.mjs", "theme-engine.mjs", "desktop-filmstrip.mjs", "dock-main.mjs"],
   },
   {
     name: "settings",
@@ -48,6 +50,7 @@ const BUNDLES = [
     modules: [
       "i18n.mjs",
       "theme-engine.mjs",
+      "desktop-filmstrip.mjs",
       "message-parser.mjs",
       "running-apps.mjs",
       "state-machine.mjs",

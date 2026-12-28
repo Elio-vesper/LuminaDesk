@@ -1,3 +1,4 @@
+import { applyGlobalUiFont } from "./desktop-filmstrip.mjs";
 import { createHostBridge } from "./host-bridge.mjs";
 import {
   classifyAndParseNotification,
@@ -199,6 +200,7 @@ export async function bootLuminaIsland() {
 
   bridge.subscribe("config.changed", (cfg) => {
     if (cfg && typeof cfg === "object") {
+      applyGlobalUiFont(cfg.appearance?.uiFont || "");
       store.hydrate({ config: cfg });
       recomputeRunningApps();
     }
@@ -210,6 +212,7 @@ export async function bootLuminaIsland() {
 
   const initData = await bridge.init();
   if (initData && typeof initData === "object") {
+    applyGlobalUiFont(initData.config?.appearance?.uiFont || "");
     if (initData.primaryMonitor) primaryMonitor = initData.primaryMonitor;
     store.hydrate({
       osLocale: initData.osLocale || navigator.language || "en-US",

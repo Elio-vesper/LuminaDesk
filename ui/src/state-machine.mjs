@@ -31,6 +31,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     scale: 1.0,
     idleLength: 1.45,
     desktopMaterial: "transparent",
+    uiFont: "",
   }),
   modules: Object.freeze({
     desktopCanvas: true,
@@ -45,6 +46,23 @@ export const DEFAULT_CONFIG = Object.freeze({
       showCalendar: true,
       locked: false,
       transparentInk: "light",
+      clockStyle: "liquid-glass",
+      clockFont: "",
+      loveTimer: Object.freeze({
+        enabled: false,
+        startIso: "",
+        label: "与你相伴的第",
+        mode: "full",
+      }),
+      filmstrip: Object.freeze({
+        enabled: false,
+        style: "C",
+        speed: 1.0,
+        paused: false,
+        pauseOnFullscreen: true,
+        watchFolder: "",
+        photos: Object.freeze([]),
+      }),
       layout: Object.freeze({}),
       importantDays: Object.freeze([]),
       folders: Object.freeze([]),
@@ -170,6 +188,7 @@ export function normalizeConfig(raw) {
       scale: clampNum(rawApp.scale, 0.85, 1.4, DEFAULT_CONFIG.appearance.scale, 2),
       idleLength: clampNum(rawApp.idleLength, 0.8, 1.8, DEFAULT_CONFIG.appearance.idleLength, 2),
       desktopMaterial,
+      uiFont: typeof rawApp.uiFont === "string" ? rawApp.uiFont.trim().slice(0, 80) : "",
     },
     modules: {
       desktopCanvas: typeof rawMods.desktopCanvas === "boolean" ? rawMods.desktopCanvas : true,
@@ -186,6 +205,43 @@ export function normalizeConfig(raw) {
       showCalendar: typeof rawDesk.showCalendar === "boolean" ? rawDesk.showCalendar : true,
       locked: typeof rawDesk.locked === "boolean" ? rawDesk.locked : false,
       transparentInk: rawDesk.transparentInk === "dark" ? "dark" : "light",
+      clockStyle: ["liquid-glass", "editorial-serif", "architect-thin", "cinema-serif"].includes(rawDesk.clockStyle)
+        ? rawDesk.clockStyle
+        : "liquid-glass",
+      clockFont: typeof rawDesk.clockFont === "string" ? rawDesk.clockFont.trim().slice(0, 80) : "",
+      loveTimer: {
+        enabled: Boolean(rawDesk.loveTimer?.enabled),
+        startIso: typeof rawDesk.loveTimer?.startIso === "string" ? rawDesk.loveTimer.startIso.trim().slice(0, 32) : "",
+        label:
+          typeof rawDesk.loveTimer?.label === "string" && rawDesk.loveTimer.label.trim()
+            ? rawDesk.loveTimer.label.trim().slice(0, 28)
+            : "与你相伴的第",
+        mode: rawDesk.loveTimer?.mode === "minimal" ? "minimal" : "full",
+      },
+      filmstrip: {
+        enabled: Boolean(rawDesk.filmstrip?.enabled),
+        style: ["A", "B", "C", "D"].includes(rawDesk.filmstrip?.style) ? rawDesk.filmstrip.style : "C",
+        speed: clampNum(rawDesk.filmstrip?.speed, 0.4, 2.2, 1.0, 2),
+        paused: Boolean(rawDesk.filmstrip?.paused),
+        pauseOnFullscreen:
+          typeof rawDesk.filmstrip?.pauseOnFullscreen === "boolean"
+            ? rawDesk.filmstrip.pauseOnFullscreen
+            : true,
+        watchFolder:
+          typeof rawDesk.filmstrip?.watchFolder === "string"
+            ? rawDesk.filmstrip.watchFolder.trim()
+            : "",
+        photos: Array.isArray(rawDesk.filmstrip?.photos)
+          ? rawDesk.filmstrip.photos
+              .filter((p) => p && (p.fileName || p.url))
+              .map((p) => ({
+                id: String(p.id || p.fileName || p.url),
+                fileName: p.fileName ? String(p.fileName) : "",
+                sourceName: p.sourceName ? String(p.sourceName) : "",
+                addedAt: Number(p.addedAt) || 0,
+              }))
+          : [],
+      },
       layout: rawDesk.layout && typeof rawDesk.layout === "object" ? { ...rawDesk.layout } : {},
       importantDays: Array.isArray(rawDesk.importantDays)
         ? rawDesk.importantDays.filter((d) => d && d.id && d.date && d.title)

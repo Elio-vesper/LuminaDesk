@@ -12,6 +12,12 @@ import {
   applyResizeDelta,
   resolveWidgetRect,
 } from "./desktop-layout.mjs";
+import {
+  applyGlobalUiFont,
+  buildFilmstripLayerHtml,
+  computeLoveElapsed,
+  resolveClockFontStack,
+} from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
 
@@ -126,11 +132,15 @@ function applyDesktopTheme(rootEl, desktopMaterial, transparentInk = "light") {
 
 export async function bootDesktopCanvas() {
   const rootEl = document.getElementById("desktop-root");
+  const filmRootEl = document.getElementById("filmstrip-root");
   if (!rootEl) return;
 
   const state = {
     osLocale: navigator.language || "zh-CN",
     config: null,
+    filmstripBaseUrl: "https://filmstrip.lumina.local/",
+    isFullscreen: false,
+    lastFilmstripSig: "",
     lastFoldersSig: "",
     folderPreviews: {},
     openFolderId: null,
@@ -187,7 +197,28 @@ export async function bootDesktopCanvas() {
       day: "numeric",
       weekday: "long",
     });
-    return { timeStr: `${hh}:${mm}`, dateStr };
+    return { hh, mm, timeStr: `${hh}:${mm}`, dateStr };
+  }
+
+  function syncFilmstripLayer() {
+    if (!filmRootEl) return;
+    const fsCfg = state.config?.desktop?.filmstrip || null;
+    const shouldPause =
+      Boolean(fsCfg?.paused) || (fsCfg?.pauseOnFullscreen !== false && Boolean(state.isFullscreen));
+    filmRootEl.dataset.paused = shouldPause ? "true" : "false";
+
+    const sig = fsCfg?.enabled
+      ? JSON.stringify({
+          e: true,
+          s: fsCfg.style || "C",
+          v: fsCfg.speed || 1,
+          p: (fsCfg.photos || []).map((x) => x?.fileName || x?.url || ""),
+        })
+      : "off";
+
+    if (sig === state.lastFilmstripSig) return;
+    state.lastFilmstripSig = sig;
+    filmRootEl.innerHTML = buildFilmstripLayerHtml(fsCfg, state.filmstripBaseUrl);
   }
 
   function renderEntryIcon(entry) {
@@ -226,11 +257,38 @@ export async function bootDesktopCanvas() {
   function renderClockHtml() {
     if (state.config?.desktop?.showClock === false) return "";
     const { w, h } = getViewport();
-    const saved = state.config?.desktop?.layout?.clock || null;
+    const desk = state.config?.desktop || {};
+    const saved = desk.layout?.clock || null;
     const rect = resolveWidgetRect("clock", saved, 0, w, h, "clock");
-    const { timeStr, dateStr } = formatClock();
+    const { hh, mm, dateStr } = formatClock();
     const locale = getLocale();
-    const nearest = computeUpcomingDays(state.config?.desktop?.importantDays || [], new Date()).find((e) => e.diffDays >= 0);
+    const clockStyle = desk.clockStyle || "liquid-glass";
+    const clockFontStack = resolveClockFontStack(clockStyle, desk.clockFont || "");
+    document.documentElement.style.setProperty("--lumina-clock-font", clockFontStack);
+
+    const lt = desk.loveTimer;
+    let loveHtml = "";
+    if (lt?.enabled && lt.startIso) {
+      const elapsed = computeLoveElapsed(lt.startIso, new Date(), locale);
+      if (elapsed.valid) {
+        const label = lt.label || t(locale, "loveTimerLabel");
+        const suffix = t(locale, "loveDaySuffix");
+        const rightSeg = lt.mode === "minimal" ? elapsed.sinceText : elapsed.hmsText;
+        loveHtml = `
+          <div class="clock-love-ribbon" id="clock-love-ribbon">
+            <span class="love-main-seg">
+              <span class="love-pulse-dot" aria-hidden="true"></span>
+              <span>${esc(label)}</span>
+              <span class="love-days-num" id="love-days-val">${elapsed.days}</span>
+              <span>${esc(suffix)}</span>
+            </span>
+            <span class="love-hms-seg" id="love-hms-val">${esc(rightSeg)}</span>
+          </div>
+        `;
+      }
+    }
+
+    const nearest = computeUpcomingDays(desk.importantDays || [], new Date()).find((e) => e.diffDays >= 0);
     const nearestPill = nearest
       ? `<div class="clock-anniv-pill">${esc(nearest.icon || "⭐")} ${esc(nearest.title)} · ${esc(
           nearest.diffDays === 0 ? t(locale, "importantToday") : t(locale, "importantDaysLeft", { n: nearest.diffDays }),
@@ -242,13 +300,14 @@ export async function bootDesktopCanvas() {
         data-widget-kind="clock"
         data-widget-id="clock"
         data-wing="center"
+        data-clock-style="${esc(clockStyle)}"
         style="${rectStyle(rect)}"
         aria-label="Clock"
       >
-        <div id="clock-time-val" class="clock-time">${timeStr}</div>
+        <div id="clock-time-val" class="clock-time"><span id="clock-hh-val">${hh}</span><span class="clock-colon">:</span><span id="clock-mm-val">${mm}</span></div>
         <div id="clock-date-val" class="clock-date-pill">${esc(dateStr)}</div>
+        ${loveHtml}
         ${nearestPill}
-        <div id="clock-reflect-val" class="clock-reflect" aria-hidden="true">${timeStr}</div>
         <div class="widget-resize-handle" data-resize="true" aria-hidden="true"></div>
       </section>
     `;
@@ -759,6 +818,16 @@ export async function bootDesktopCanvas() {
           <span>${esc(t(locale, "desktopResetLayout"))}</span>
         </button>
         <div class="desk-ctx-sep"></div>
+        <button type="button" class="desk-ctx-item" data-act="ctx-film-add">
+          <span class="desk-ctx-ico">🎞</span>
+          <span>${esc(t(locale, "filmAddMenu"))}</span>
+        </button>
+        ${state.config?.desktop?.filmstrip?.enabled ? `
+        <button type="button" class="desk-ctx-item" data-act="ctx-film-pause">
+          <span class="desk-ctx-ico">${state.config?.desktop?.filmstrip?.paused ? "▶" : "⏸"}</span>
+          <span>${esc(t(locale, state.config?.desktop?.filmstrip?.paused ? "filmResumeMenu" : "filmPauseMenu"))}</span>
+        </button>` : ""}
+        <div class="desk-ctx-sep"></div>
         <button type="button" class="desk-ctx-item" data-act="ctx-open-settings">
           <span class="desk-ctx-ico">⚙</span>
           <span>${esc(t(locale, "desktopOpenControlCenter"))}</span>
@@ -773,12 +842,19 @@ export async function bootDesktopCanvas() {
   }
 
   function render() {
+    applyGlobalUiFont(state.config?.appearance?.uiFont || "");
+    const fsCfg = state.config?.desktop?.filmstrip;
+    const effectiveInk =
+      fsCfg?.enabled && fsCfg.style === "B"
+        ? "dark"
+        : state.config?.desktop?.transparentInk || "light";
     applyDesktopTheme(
       rootEl,
       state.config?.appearance?.desktopMaterial || "transparent",
-      state.config?.desktop?.transparentInk || "light",
+      effectiveInk,
     );
     rootEl.dataset.locked = state.config?.desktop?.locked ? "true" : "false";
+    syncFilmstripLayer();
 
     rootEl.innerHTML = `
       ${renderClockHtml()}
@@ -806,7 +882,10 @@ export async function bootDesktopCanvas() {
         reqMap.delete(msg.id);
         entry.resolve(msg.error ? null : msg.result);
       } else if (msg.type === "event") {
-        if (msg.event === "config.changed" && msg.payload) {
+        if (msg.event === "fullscreen.changed" && msg.payload) {
+          state.isFullscreen = Boolean(msg.payload.isFullscreen);
+          syncFilmstripLayer();
+        } else if (msg.event === "config.changed" && msg.payload) {
           state.config = msg.payload;
           const nextSig = JSON.stringify(state.config?.desktop?.folders || []);
           if (nextSig !== state.lastFoldersSig) {
@@ -1099,6 +1178,19 @@ export async function bootDesktopCanvas() {
       saveDesktopSection({ layout: {}, folders: cleanedFolders });
       showToast(t(getLocale(), "desktopResetToast"));
       return;
+    } else if (act === "ctx-film-add") {
+      ev.stopPropagation();
+      state.ctxMenu = null;
+      render();
+      await sendHost("filmstrip.pickPhotos", {});
+      return;
+    } else if (act === "ctx-film-pause") {
+      ev.stopPropagation();
+      state.ctxMenu = null;
+      const curFs = state.config?.desktop?.filmstrip || {};
+      saveDesktopSection({ filmstrip: { ...curFs, paused: !curFs.paused } });
+      render();
+      return;
     } else if (act === "ctx-open-settings") {
       ev.stopPropagation();
       state.ctxMenu = null;
@@ -1306,21 +1398,35 @@ export async function bootDesktopCanvas() {
   });
 
   setInterval(() => {
-    const tEl = document.getElementById("clock-time-val");
+    const hhEl = document.getElementById("clock-hh-val");
+    const mmEl = document.getElementById("clock-mm-val");
     const dEl = document.getElementById("clock-date-val");
-    const rEl = document.getElementById("clock-reflect-val");
-    if (tEl && dEl) {
-      const { timeStr, dateStr } = formatClock();
-      tEl.textContent = timeStr;
-      dEl.textContent = dateStr;
-      if (rEl) rEl.textContent = timeStr;
+    if (hhEl && mmEl && dEl) {
+      const { hh, mm, dateStr } = formatClock();
+      if (hhEl.textContent !== hh) hhEl.textContent = hh;
+      if (mmEl.textContent !== mm) mmEl.textContent = mm;
+      if (dEl.textContent !== dateStr) dEl.textContent = dateStr;
     }
-  }, 10000);
+    const lt = state.config?.desktop?.loveTimer;
+    if (lt?.enabled && lt.startIso) {
+      const daysEl = document.getElementById("love-days-val");
+      const hmsEl = document.getElementById("love-hms-val");
+      if (daysEl && hmsEl) {
+        const elapsed = computeLoveElapsed(lt.startIso, new Date(), getLocale());
+        if (elapsed.valid) {
+          daysEl.textContent = String(elapsed.days);
+          hmsEl.textContent = lt.mode === "minimal" ? elapsed.sinceText : elapsed.hmsText;
+        }
+      }
+    }
+  }, 1000);
 
   const init = await sendHost("desktop.init", {});
   if (init) {
     state.osLocale = init.osLocale || state.osLocale;
     state.config = init.config;
+    if (init.filmstripBaseUrl) state.filmstripBaseUrl = init.filmstripBaseUrl;
+    if (init.fullscreen) state.isFullscreen = Boolean(init.fullscreen.isFullscreen);
     state.lastFoldersSig = JSON.stringify(state.config?.desktop?.folders || []);
     if (init.folderPreviews) state.folderPreviews = init.folderPreviews;
   }

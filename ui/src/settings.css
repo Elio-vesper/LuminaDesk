@@ -1,4 +1,19 @@
+@font-face {
+  font-family: "LuminaLiYe";
+  src: local("狸叶黑体"), local("LeeeafHei"), local("LeeeafHei-Regular"), local("Microsoft YaHei UI");
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "LuminaLiYe";
+  src: local("Microsoft YaHei UI Bold"), local("狸叶黑体"), local("LeeeafHei");
+  font-weight: 700;
+  font-style: normal;
+}
+
 :root {
+  --lumina-ui-font: "Segoe UI Variable Display", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
   --set-bg: #0E1117;
   --set-sidebar: #131823;
   --set-card: rgba(255, 255, 255, 0.055);
@@ -21,7 +36,7 @@ html, body {
   overflow: hidden;
   background: var(--set-bg);
   color: var(--set-ink);
-  font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
+  font-family: var(--lumina-ui-font);
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
@@ -478,4 +493,81 @@ html, body {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.set-select {
+  appearance: none;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--set-border);
+  color: var(--set-ink);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-family: inherit;
+  font-size: 13px;
+  min-width: 196px;
+  cursor: pointer;
+}
+
+.set-select option {
+  background: #141925;
+  color: #F8FAFC;
+}
+
+.set-film-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 10px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.set-film-thumb {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.set-film-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+}
+
+.set-film-thumb-ops {
+  position: absolute;
+  inset: 4px 4px auto 4px;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.set-film-thumb:hover .set-film-thumb-ops {
+  opacity: 1;
+}
+
+.set-film-mini-btn {
+  appearance: none;
+  border: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(10, 12, 18, 0.78);
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.set-film-mini-btn.del:hover {
+  background: #EF4444;
 }

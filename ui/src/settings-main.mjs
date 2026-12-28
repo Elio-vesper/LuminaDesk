@@ -1,3 +1,9 @@
+import {
+  CLOCK_STYLE_PRESETS,
+  CURATED_CLOCK_FONTS,
+  FILMSTRIP_STYLE_PRESETS,
+  applyGlobalUiFont,
+} from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { BUILTIN_NOTIF_PRESETS, pickAccentColor } from "./message-parser.mjs";
 import { buildRunningAppsView, normalizeExeKey } from "./running-apps.mjs";
@@ -38,10 +44,12 @@ export async function bootSettingsApp() {
   const state = {
     osLocale: navigator.language || "zh-CN",
     config: normalizeConfig(DEFAULT_CONFIG),
-    section: "island", // island | modules | dock | notif | running
+    section: "island", // island | modules | filmstrip | dock | notif | running
     startupEnabled: false,
     discoveredNotifApps: [],
     installedApps: [],
+    installedFonts: [],
+    filmstripBaseUrl: "https://filmstrip.lumina.local/",
     runningView: { curated: [], otherRunning: [], allRunning: [] },
     latestWindows: [],
     latestTray: [],
@@ -108,7 +116,7 @@ export async function bootSettingsApp() {
       } else if (msg.type === "event") {
         if (msg.event === "settings.navigate" && msg.payload?.section) {
           const sec = msg.payload.section;
-          state.section = ["island", "modules", "dock", "notif", "running"].includes(sec)
+          state.section = ["island", "modules", "filmstrip", "dock", "notif", "running"].includes(sec)
             ? sec
             : "island";
           refreshDynamicLists(state.section);
@@ -257,6 +265,17 @@ export async function bootSettingsApp() {
       ...Object.values(MATERIAL_PRESETS),
     ];
     const folders = desk.folders || [];
+    const uiFont = state.config.appearance.uiFont || "";
+    const clockStyle = desk.clockStyle || "liquid-glass";
+    const clockFont = desk.clockFont || "";
+    const lt = desk.loveTimer || { enabled: false, startIso: "", label: "与你相伴的第", mode: "full" };
+
+    const uiFontOptions = Array.from(
+      new Set(["狸叶黑体", "MiSans", "Noto Sans SC", "Microsoft YaHei UI", ...state.installedFonts.filter((f) => /狸|黑|宋|楷|MiSans|Noto|YaHei|Segoe/i.test(f))]),
+    );
+    const clockFontOptions = Array.from(
+      new Set([...CURATED_CLOCK_FONTS, ...state.installedFonts.filter((f) => /Bodoni|Bahnschrift|Artifakt|Sitka|Garamond|Georgia|Century|Perpetua|Baskerville|Cascadia|Segoe UI Variable/i.test(f))]),
+    );
 
     const switches = [
       ["desktopCanvas", "modDesktopCanvas", Boolean(mods.desktopCanvas), "toggle-module"],
@@ -297,6 +316,61 @@ export async function bootSettingsApp() {
           </div>
         </div>
       ` : ""}
+
+      <div class="set-card">
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "uiFontHeading"))}</span>
+          <select class="set-select" data-select="ui-font">
+            <option value="" ${!uiFont ? "selected" : ""}>${esc(t(locale, "uiFontSystemDefault"))}</option>
+            ${uiFontOptions.map((fn) => `<option value="${esc(fn)}" ${uiFont === fn ? "selected" : ""}>${esc(fn)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "clockFontHeading"))}</span>
+          <select class="set-select" data-select="clock-font">
+            <option value="" ${!clockFont ? "selected" : ""}>${esc(t(locale, "clockFontPresetAuto"))}</option>
+            ${clockFontOptions.map((fn) => `<option value="${esc(fn)}" ${clockFont === fn ? "selected" : ""}>${esc(fn)}</option>`).join("")}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <div class="set-sec-title">${esc(t(locale, "clockStyleHeading"))}</div>
+        <div class="set-mat-grid">
+          ${Object.values(CLOCK_STYLE_PRESETS)
+            .map(
+              (c) => `
+                <button type="button" class="set-mat-btn" data-act="set-clock-style" data-val="${c.id}" aria-pressed="${clockStyle === c.id ? "true" : "false"}">
+                  <span class="set-mat-name">${esc(t(locale, c.nameKey))}</span>
+                  <span class="set-mat-hint">${esc(t(locale, c.hintKey))}</span>
+                </button>
+              `,
+            )
+            .join("")}
+        </div>
+      </div>
+
+      <div class="set-card">
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "loveTimerEnable"))}</span>
+          <button type="button" class="set-switch" role="switch" data-act="toggle-love-timer" aria-checked="${lt.enabled ? "true" : "false"}"><span class="set-switch-thumb"></span></button>
+        </div>
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "loveTimerStart"))}</span>
+          <input type="datetime-local" step="1" class="set-input" style="max-width:228px" data-input="love-start" value="${esc(lt.startIso || "")}" />
+        </div>
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "loveTimerLabel"))}</span>
+          <input type="text" class="set-input" style="max-width:228px" data-input="love-label" value="${esc(lt.label || "")}" maxlength="28" />
+        </div>
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "loveTimerMode"))}</span>
+          <div class="set-btn-row">
+            <button type="button" class="set-btn" data-act="set-love-mode" data-val="full" aria-pressed="${lt.mode !== "minimal" ? "true" : "false"}">${esc(t(locale, "loveTimerFull"))}</button>
+            <button type="button" class="set-btn" data-act="set-love-mode" data-val="minimal" aria-pressed="${lt.mode === "minimal" ? "true" : "false"}">${esc(t(locale, "loveTimerMinimal"))}</button>
+          </div>
+        </div>
+      </div>
 
       <div class="set-card">
         <div class="set-row">
@@ -388,6 +462,111 @@ export async function bootSettingsApp() {
         `;
       })
       .join("");
+  }
+
+  function renderFilmstripSection(locale) {
+    const fs = state.config.desktop.filmstrip || {
+      enabled: false,
+      style: "C",
+      speed: 1.0,
+      paused: false,
+      pauseOnFullscreen: true,
+      watchFolder: "",
+      photos: [],
+    };
+    const photos = Array.isArray(fs.photos) ? fs.photos : [];
+    const speedPct = Math.round((Number(fs.speed) || 1.0) * 100);
+
+    return `
+      <h1 class="set-page-title">${esc(t(locale, "secFilmstrip"))}</h1>
+
+      <div class="set-card">
+        <div class="set-row">
+          <div class="set-row-text">
+            <span class="set-row-label">${esc(t(locale, "filmEnableLabel"))}</span>
+            <span class="set-row-sub">${esc(t(locale, "filmEnableSub"))}</span>
+          </div>
+          <button type="button" class="set-switch" role="switch" data-act="toggle-film-flag" data-key="enabled" aria-checked="${fs.enabled ? "true" : "false"}"><span class="set-switch-thumb"></span></button>
+        </div>
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "filmPausedLabel"))}</span>
+          <button type="button" class="set-switch" role="switch" data-act="toggle-film-flag" data-key="paused" aria-checked="${fs.paused ? "true" : "false"}"><span class="set-switch-thumb"></span></button>
+        </div>
+        <div class="set-row">
+          <span class="set-row-label">${esc(t(locale, "filmPauseFsLabel"))}</span>
+          <button type="button" class="set-switch" role="switch" data-act="toggle-film-flag" data-key="pauseOnFullscreen" aria-checked="${fs.pauseOnFullscreen !== false ? "true" : "false"}"><span class="set-switch-thumb"></span></button>
+        </div>
+      </div>
+
+      <div>
+        <div class="set-sec-title">${esc(t(locale, "filmStyleHeading"))}</div>
+        <div class="set-mat-grid">
+          ${Object.values(FILMSTRIP_STYLE_PRESETS)
+            .map(
+              (s) => `
+                <button type="button" class="set-mat-btn" data-act="set-film-style" data-val="${s.id}" aria-pressed="${(fs.style || "C") === s.id ? "true" : "false"}">
+                  <span class="set-mat-name">${esc(t(locale, s.nameKey))}</span>
+                  <span class="set-mat-hint">${esc(t(locale, s.hintKey))}</span>
+                </button>
+              `,
+            )
+            .join("")}
+        </div>
+      </div>
+
+      <div class="set-card set-card-pad">
+        <label class="set-slider-block">
+          <span class="set-slider-head">
+            <span>${esc(t(locale, "filmSpeedLabel"))}</span>
+            <span class="set-slider-val" data-readout="filmSpeed">${(speedPct / 100).toFixed(1)}×</span>
+          </span>
+          <input type="range" class="set-range" data-slider="filmSpeed" min="40" max="220" step="10" value="${speedPct}" />
+        </label>
+      </div>
+
+      <div class="set-card set-card-pad">
+        <div class="set-swatch-head">
+          <span class="set-sec-title" style="margin:0">${esc(t(locale, "filmPhotosHeading", { count: photos.length }))}</span>
+          <div class="set-btn-row">
+            <button type="button" class="set-btn set-btn-primary" data-act="film-pick-photos">${esc(t(locale, "filmAddPhotosBtn"))}</button>
+            <button type="button" class="set-btn" data-act="film-pick-folder">${esc(t(locale, "filmBindFolderBtn"))}</button>
+          </div>
+        </div>
+        ${fs.watchFolder ? `
+          <div class="set-row" style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.04)">
+            <div class="set-row-text">
+              <span class="set-row-label" style="font-size:12.5px">📁 ${esc(fs.watchFolder)}</span>
+              <span class="set-row-sub">${esc(t(locale, "filmWatchFolderSub"))}</span>
+            </div>
+            <div class="set-btn-row">
+              <button type="button" class="set-btn" data-act="film-sync-folder">${esc(t(locale, "filmSyncFolderBtn"))}</button>
+              <button type="button" class="set-btn set-btn-danger" data-act="film-clear-folder">${esc(t(locale, "filmClearFolderBtn"))}</button>
+            </div>
+          </div>
+        ` : ""}
+        ${photos.length === 0
+          ? `<div class="set-empty">${esc(t(locale, "filmEmptyHint"))}</div>`
+          : `<div class="set-film-grid">
+              ${photos
+                .map((p, idx) => {
+                  const src = `${state.filmstripBaseUrl}${encodeURIComponent(p.fileName)}`;
+                  return `
+                    <div class="set-film-thumb" title="${esc(p.sourceName || p.fileName)}">
+                      <img src="${esc(src)}" alt="" loading="lazy" />
+                      <div class="set-film-thumb-ops">
+                        <div style="display:flex;gap:3px">
+                          <button type="button" class="set-film-mini-btn" data-act="film-move-photo" data-idx="${idx}" data-dir="-1" ${idx === 0 ? "disabled" : ""}>‹</button>
+                          <button type="button" class="set-film-mini-btn" data-act="film-move-photo" data-idx="${idx}" data-dir="1" ${idx === photos.length - 1 ? "disabled" : ""}>›</button>
+                        </div>
+                        <button type="button" class="set-film-mini-btn del" data-act="film-remove-photo" data-file="${esc(p.fileName)}">×</button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>`}
+      </div>
+    `;
   }
 
   function renderDockSection(locale) {
@@ -617,10 +796,12 @@ export async function bootSettingsApp() {
   }
 
   function renderFull() {
+    applyGlobalUiFont(state.config?.appearance?.uiFont || "");
     const locale = getLocale();
     const navItems = [
       ["island", "✦", "secAppearance"],
       ["modules", "⊞", "secModules"],
+      ["filmstrip", "🎞", "secFilmstrip"],
       ["dock", "▬", "secDock"],
       ["notif", "🔔", "secNotifApps"],
       ["running", "⚡", "secRunningApps"],
@@ -629,13 +810,15 @@ export async function bootSettingsApp() {
     const paneHtml =
       state.section === "modules"
         ? renderModulesSection(locale)
-        : state.section === "dock"
-          ? renderDockSection(locale)
-          : state.section === "notif"
-            ? renderNotifSection(locale)
-            : state.section === "running"
-              ? renderRunningSection(locale)
-              : renderIslandSection(locale);
+        : state.section === "filmstrip"
+          ? renderFilmstripSection(locale)
+          : state.section === "dock"
+            ? renderDockSection(locale)
+            : state.section === "notif"
+              ? renderNotifSection(locale)
+              : state.section === "running"
+                ? renderRunningSection(locale)
+                : renderIslandSection(locale);
 
     rootEl.innerHTML = `
       <aside class="set-sidebar">
@@ -704,6 +887,67 @@ export async function bootSettingsApp() {
     } else if (act === "set-ink") {
       scheduleSave({ ...state.config, desktop: { ...state.config.desktop, transparentInk: btn.dataset.val } });
       renderFull();
+    } else if (act === "set-clock-style") {
+      scheduleSave({ ...state.config, desktop: { ...state.config.desktop, clockStyle: btn.dataset.val } });
+      renderFull();
+    } else if (act === "toggle-love-timer") {
+      const lt = state.config.desktop.loveTimer || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, loveTimer: { ...lt, enabled: !lt.enabled } },
+      });
+      renderFull();
+    } else if (act === "set-love-mode") {
+      const lt = state.config.desktop.loveTimer || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, loveTimer: { ...lt, mode: btn.dataset.val } },
+      });
+      renderFull();
+    } else if (act === "toggle-film-flag") {
+      const k = btn.dataset.key;
+      const fs = state.config.desktop.filmstrip || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, filmstrip: { ...fs, [k]: !fs[k] } },
+      });
+      renderFull();
+    } else if (act === "set-film-style") {
+      const fs = state.config.desktop.filmstrip || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, filmstrip: { ...fs, style: btn.dataset.val } },
+      });
+      renderFull();
+    } else if (act === "film-pick-photos") {
+      await callHost("filmstrip.pickPhotos", {});
+    } else if (act === "film-pick-folder") {
+      await callHost("filmstrip.pickFolder", {});
+    } else if (act === "film-sync-folder") {
+      await callHost("filmstrip.syncFolder", {});
+    } else if (act === "film-clear-folder") {
+      const fs = state.config.desktop.filmstrip || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, filmstrip: { ...fs, watchFolder: "" } },
+      });
+      renderFull();
+    } else if (act === "film-remove-photo") {
+      await callHost("filmstrip.removePhoto", { fileName: btn.dataset.file });
+    } else if (act === "film-move-photo") {
+      const idx = Number(btn.dataset.idx);
+      const dir = Number(btn.dataset.dir);
+      const fs = state.config.desktop.filmstrip || {};
+      const list = [...(fs.photos || [])];
+      const target = idx + dir;
+      if (target >= 0 && target < list.length) {
+        [list[idx], list[target]] = [list[target], list[idx]];
+        scheduleSave({
+          ...state.config,
+          desktop: { ...state.config.desktop, filmstrip: { ...fs, photos: list } },
+        });
+        renderFull();
+      }
     } else if (act === "toggle-module") {
       const k = btn.dataset.key;
       scheduleSave({ ...state.config, modules: { ...state.config.modules, [k]: !state.config.modules[k] } });
@@ -868,6 +1112,14 @@ export async function bootSettingsApp() {
       if (k === "opacity") updateAppearance({ opacity: val });
       else if (k === "scale") updateAppearance({ scale: Math.round(val) / 100 });
       else if (k === "idleLength") updateAppearance({ idleLength: Math.round(val) / 100 });
+      else if (k === "filmSpeed") {
+        const speed = Math.round(val) / 100;
+        const fs = state.config.desktop.filmstrip || {};
+        scheduleSave({ ...state.config, desktop: { ...state.config.desktop, filmstrip: { ...fs, speed } } });
+        const sr = rootEl.querySelector('[data-readout="filmSpeed"]');
+        if (sr) sr.textContent = `${speed.toFixed(1)}×`;
+        return;
+      }
       else if (k === "hue" || k === "sat" || k === "light") {
         const cur = rgbToHsl(hexToRgb(state.config.appearance.tintHex));
         updateAppearance({
@@ -902,6 +1154,32 @@ export async function bootSettingsApp() {
       patchDockCandidates();
     } else if (el.dataset.input === "new-folder-title") {
       state.newFolderTitle = el.value || "";
+    } else if (el.dataset.input === "love-start") {
+      const lt = state.config.desktop.loveTimer || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, loveTimer: { ...lt, startIso: el.value || "" } },
+      });
+    } else if (el.dataset.input === "love-label") {
+      const lt = state.config.desktop.loveTimer || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, loveTimer: { ...lt, label: el.value || "" } },
+      });
+    }
+  });
+
+  rootEl.addEventListener("change", (ev) => {
+    const el = ev.target;
+    if (!el || !el.dataset) return;
+    if (el.dataset.select === "ui-font") {
+      updateAppearance({ uiFont: el.value || "" });
+      applyGlobalUiFont(el.value || "");
+    } else if (el.dataset.select === "clock-font") {
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, clockFont: el.value || "" },
+      });
     }
   });
 
@@ -912,6 +1190,8 @@ export async function bootSettingsApp() {
     state.osLocale = init.osLocale || state.osLocale;
     if (init.config) state.config = normalizeConfig(init.config);
     state.startupEnabled = Boolean(init.startupEnabled);
+    if (Array.isArray(init.installedFonts)) state.installedFonts = init.installedFonts;
+    if (init.filmstripBaseUrl) state.filmstripBaseUrl = init.filmstripBaseUrl;
     if (Array.isArray(init.discoveredNotificationApps)) state.discoveredNotifApps = init.discoveredNotificationApps;
     if (init.runningApps) {
       state.latestWindows = Array.isArray(init.runningApps.windows) ? init.runningApps.windows : [];

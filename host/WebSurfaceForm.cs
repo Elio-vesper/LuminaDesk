@@ -61,6 +61,10 @@ public abstract class WebSurfaceForm : Form
             "lumina.local",
             uiDir,
             CoreWebView2HostResourceAccessKind.Allow);
+        core.SetVirtualHostNameToFolderMapping(
+            Services.FilmstripService.VirtualHostName,
+            Services.FilmstripService.EnsureFramesDirectory(),
+            CoreWebView2HostResourceAccessKind.Allow);
 
         core.WebMessageReceived += OnWebMessageReceived;
         core.NavigationCompleted += (_, navArgs) =>

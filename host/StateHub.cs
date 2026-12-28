@@ -20,6 +20,7 @@ public sealed class StateHub : ApplicationContext
 {
     private readonly ConfigStore _configStore;
     private readonly DesktopFolderService _desktopFolderService;
+    private readonly FilmstripService _filmstripService;
     private readonly NotificationWatcherService _notificationWatcher;
     private readonly RunningAppsService _runningAppsService;
     private readonly FullscreenMonitorService _fullscreenService;
@@ -51,6 +52,7 @@ public sealed class StateHub : ApplicationContext
         _osLocale = CultureInfo.CurrentUICulture.Name;
         _configStore = new ConfigStore();
         _desktopFolderService = new DesktopFolderService();
+        _filmstripService = new FilmstripService();
         _shellVisibility = new ShellVisibilityService();
         _config = _configStore.LoadOrCreateDefault(
             _osLocale,
@@ -145,7 +147,23 @@ public sealed class StateHub : ApplicationContext
         {
             _latestFullscreen = fs;
             _islandForm.PostEvent("fullscreen.changed", fs);
+            _desktopForm.PostEvent("fullscreen.changed", fs);
             RunOnUi(() => ApplyModuleVisibility());
+        };
+
+        _filmstripService.WatchedFolderChanged += folderPath =>
+        {
+            var imported = _filmstripService.ScanFolderImages(folderPath);
+            if (imported.Count == 0) return;
+            RunOnUi(() =>
+            {
+                var clone = (JsonObject)_config.DeepClone();
+                int added = FilmstripService.MergePhotosIntoConfig(clone, imported);
+                if (added > 0)
+                {
+                    SaveAndBroadcastConfig(clone, null);
+                }
+            });
         };
 
         _mediaService.Changed += sessions =>
@@ -195,6 +213,21 @@ public sealed class StateHub : ApplicationContext
 
             _notificationWatcher.Start();
             await _mediaService.StartAsync();
+
+            var initialWatchFolder = _config["desktop"]?["filmstrip"]?["watchFolder"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(initialWatchFolder))
+            {
+                _filmstripService.ConfigureFolderWatcher(initialWatchFolder);
+                var synced = _filmstripService.ScanFolderImages(initialWatchFolder);
+                if (synced.Count > 0)
+                {
+                    var clone = (JsonObject)_config.DeepClone();
+                    if (FilmstripService.MergePhotosIntoConfig(clone, synced) > 0)
+                    {
+                        SaveAndBroadcastConfig(clone, null);
+                    }
+                }
+            }
 
             RebuildAndPushDockItems();
             ApplyModuleVisibility();
@@ -246,6 +279,8 @@ public sealed class StateHub : ApplicationContext
                     config = _config,
                     discoveredNotificationApps = _notificationWatcher.DiscoverApps(),
                     runningApps = _latestRunning,
+                    installedFonts = FilmstripService.ListInstalledFontFamilies(),
+                    filmstripBaseUrl = $"https://{FilmstripService.VirtualHostName}/",
                     startupEnabled = StartupManager.IsEnabled(),
                     transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
                 };
@@ -257,6 +292,8 @@ public sealed class StateHub : ApplicationContext
                 {
                     osLocale = _osLocale,
                     config = _config,
+                    fullscreen = _latestFullscreen,
+                    filmstripBaseUrl = $"https://{FilmstripService.VirtualHostName}/",
                     folderPreviews = BuildDesktopFolderPreviews(),
                 };
             }
@@ -434,6 +471,117 @@ public sealed class StateHub : ApplicationContext
                 return chosen;
             }
 
+            case "filmstrip.pickPhotos":
+            {
+                string[]? files = null;
+                RunOnUiSync(() =>
+                {
+                    using var dlg = new OpenFileDialog
+                    {
+                        Multiselect = true,
+                        CheckFileExists = true,
+                        Filter = "Images (*.jpg;*.jpeg;*.png;*.webp;*.bmp)|*.jpg;*.jpeg;*.png;*.webp;*.bmp|All Files (*.*)|*.*",
+                        Title = "Select Photos for Dynamic Filmstrip",
+                    };
+                    if (dlg.ShowDialog(_settingsForm.Visible ? _settingsForm : null) == DialogResult.OK)
+                    {
+                        files = dlg.FileNames;
+                    }
+                });
+                if (files is null || files.Length == 0) return new { added = 0 };
+                var imported = await Task.Run(() => _filmstripService.ImportImageFiles(files));
+                int added = 0;
+                RunOnUiSync(() =>
+                {
+                    var clone = (JsonObject)_config.DeepClone();
+                    added = FilmstripService.MergePhotosIntoConfig(clone, imported);
+                    if (clone["desktop"]?["filmstrip"] is JsonObject fs && imported.Count > 0)
+                    {
+                        fs["enabled"] = true;
+                    }
+                    SaveAndBroadcastConfig(clone, null);
+                });
+                return new { added, total = imported.Count };
+            }
+
+            case "filmstrip.pickFolder":
+            {
+                string? folder = null;
+                RunOnUiSync(() =>
+                {
+                    using var dlg = new FolderBrowserDialog
+                    {
+                        UseDescriptionForTitle = true,
+                        Description = "Select a photo folder to sync with the filmstrip",
+                    };
+                    if (dlg.ShowDialog(_settingsForm.Visible ? _settingsForm : null) == DialogResult.OK)
+                    {
+                        folder = dlg.SelectedPath;
+                    }
+                });
+                if (string.IsNullOrWhiteSpace(folder)) return null;
+                var imported = await Task.Run(() => _filmstripService.ScanFolderImages(folder));
+                _filmstripService.ConfigureFolderWatcher(folder);
+                int added = 0;
+                RunOnUiSync(() =>
+                {
+                    var clone = (JsonObject)_config.DeepClone();
+                    added = FilmstripService.MergePhotosIntoConfig(clone, imported);
+                    if (clone["desktop"]?["filmstrip"] is JsonObject fs)
+                    {
+                        fs["watchFolder"] = folder;
+                        if (imported.Count > 0) fs["enabled"] = true;
+                    }
+                    SaveAndBroadcastConfig(clone, null);
+                });
+                return new { watchFolder = folder, added };
+            }
+
+            case "filmstrip.syncFolder":
+            {
+                var folder = payload["folder"]?.GetValue<string>()
+                    ?? _config["desktop"]?["filmstrip"]?["watchFolder"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(folder)) return new { added = 0 };
+                var imported = await Task.Run(() => _filmstripService.ScanFolderImages(folder));
+                _filmstripService.ConfigureFolderWatcher(folder);
+                int added = 0;
+                RunOnUiSync(() =>
+                {
+                    var clone = (JsonObject)_config.DeepClone();
+                    added = FilmstripService.MergePhotosIntoConfig(clone, imported);
+                    if (added > 0) SaveAndBroadcastConfig(clone, null);
+                });
+                return new { added };
+            }
+
+            case "filmstrip.removePhoto":
+            {
+                var fileName = payload["fileName"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(fileName)) return false;
+                RunOnUiSync(() =>
+                {
+                    var clone = (JsonObject)_config.DeepClone();
+                    if (clone["desktop"]?["filmstrip"]?["photos"] is JsonArray arr)
+                    {
+                        for (int i = arr.Count - 1; i >= 0; i--)
+                        {
+                            if (string.Equals(arr[i]?["fileName"]?.GetValue<string>(), fileName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                arr.RemoveAt(i);
+                            }
+                        }
+                    }
+                    _filmstripService.DeleteFrameFile(fileName);
+                    SaveAndBroadcastConfig(clone, null);
+                });
+                return true;
+            }
+
+            case "fonts.list":
+            {
+                return FilmstripService.ListInstalledFontFamilies();
+            }
+
             case "dock.togglePin":
             {
                 var name = payload["name"]?.GetValue<string>() ?? "";
@@ -598,6 +746,8 @@ public sealed class StateHub : ApplicationContext
         var langPref = _config["ui"]?["language"]?.GetValue<string>() ?? "auto";
         var resolved = Localization.ResolveLocale(langPref, _osLocale);
         bool deskLocked = _config["desktop"]?["locked"]?.GetValue<bool>() ?? false;
+        var watchFolder = _config["desktop"]?["filmstrip"]?["watchFolder"]?.GetValue<string>();
+        _filmstripService.ConfigureFolderWatcher(watchFolder);
         RunOnUi(() =>
         {
             _trayController.UpdateLanguage(resolved);
@@ -961,6 +1111,7 @@ public sealed class StateHub : ApplicationContext
         Application.ApplicationExit -= OnProcessExitRestore;
 
         _shellVisibility.RestoreAll();
+        _filmstripService.Dispose();
         _notificationWatcher.Dispose();
         _runningAppsService.Dispose();
         _fullscreenService.Dispose();

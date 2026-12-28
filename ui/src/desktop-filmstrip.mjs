@@ -1,0 +1,280 @@
+// Pure shared helpers for Dynamic Filmstrip Backdrop, Independent Clock Typography,
+// Global UI Font Application, and Live Relationship Counter.
+
+export const CLOCK_STYLE_PRESETS = Object.freeze({
+  "liquid-glass": Object.freeze({
+    id: "liquid-glass",
+    nameKey: "clockStyleLiquid",
+    hintKey: "clockStyleLiquidHint",
+    defaultFont: "Bahnschrift Light",
+    fallbackStack: '"Bahnschrift Light", "Segoe UI Variable Display Light", "Segoe UI Light", sans-serif',
+  }),
+  "editorial-serif": Object.freeze({
+    id: "editorial-serif",
+    nameKey: "clockStyleEditorial",
+    hintKey: "clockStyleEditorialHint",
+    defaultFont: "Bodoni MT",
+    fallbackStack: '"Bodoni MT", "Didot", "Georgia", serif',
+  }),
+  "architect-thin": Object.freeze({
+    id: "architect-thin",
+    nameKey: "clockStyleArchitect",
+    hintKey: "clockStyleArchitectHint",
+    defaultFont: "Artifakt Element Thin",
+    fallbackStack: '"Artifakt Element Thin", "Artifakt Element Light", "Segoe UI Light", sans-serif',
+  }),
+  "cinema-serif": Object.freeze({
+    id: "cinema-serif",
+    nameKey: "clockStyleCinema",
+    hintKey: "clockStyleCinemaHint",
+    defaultFont: "Sitka Display",
+    fallbackStack: '"Sitka Display", "Garamond", "Georgia", serif',
+  }),
+});
+
+export const FILMSTRIP_STYLE_PRESETS = Object.freeze({
+  C: Object.freeze({ id: "C", nameKey: "filmStyleC", hintKey: "filmStyleCHint" }),
+  A: Object.freeze({ id: "A", nameKey: "filmStyleA", hintKey: "filmStyleAHint" }),
+  B: Object.freeze({ id: "B", nameKey: "filmStyleB", hintKey: "filmStyleBHint" }),
+  D: Object.freeze({ id: "D", nameKey: "filmStyleD", hintKey: "filmStyleDHint" }),
+});
+
+export const CURATED_CLOCK_FONTS = Object.freeze([
+  "Bahnschrift Light",
+  "Bodoni MT",
+  "Artifakt Element Thin",
+  "Sitka Display",
+  "Garamond",
+  "Century Gothic",
+  "Segoe UI Variable Display Light",
+  "Georgia",
+  "Cascadia Mono Light",
+]);
+
+function fsEsc(v) {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fsQuoteFont(name) {
+  const clean = String(name || "").replace(/["';\\<>]/g, "").trim();
+  return clean ? `"${clean}"` : "";
+}
+
+export function resolveUiFontStack(uiFont) {
+  const custom = fsQuoteFont(uiFont);
+  if (custom) {
+    if (String(uiFont).trim() === "狸叶黑体") {
+      return '"LuminaLiYe", "狸叶黑体", "LeeeafHei", "Microsoft YaHei UI", sans-serif';
+    }
+    return `${custom}, "Microsoft YaHei UI", "Segoe UI Variable Display", sans-serif`;
+  }
+  return '"Segoe UI Variable Display", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif';
+}
+
+export function resolveClockFontStack(clockStyle = "liquid-glass", customClockFont = "") {
+  const preset = CLOCK_STYLE_PRESETS[clockStyle] || CLOCK_STYLE_PRESETS["liquid-glass"];
+  const custom = fsQuoteFont(customClockFont);
+  if (custom) {
+    return `${custom}, ${preset.fallbackStack}`;
+  }
+  return preset.fallbackStack;
+}
+
+export function applyGlobalUiFont(uiFont) {
+  if (typeof document === "undefined" || !document.documentElement) return;
+  const stack = resolveUiFontStack(uiFont);
+  document.documentElement.style.setProperty("--lumina-ui-font", stack);
+}
+
+export function parseLocalDateTimeMs(isoStr) {
+  const raw = String(isoStr || "").trim();
+  if (!raw) return null;
+  const m = raw.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/,
+  );
+  if (m) {
+    const dt = new Date(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      Number(m[4] || 0),
+      Number(m[5] || 0),
+      Number(m[6] || 0),
+    );
+    const ms = dt.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  const fallback = Date.parse(raw);
+  return Number.isFinite(fallback) ? fallback : null;
+}
+
+export function computeLoveElapsed(startIso, nowDate = new Date(), locale = "zh-CN") {
+  const startMs = parseLocalDateTimeMs(startIso);
+  if (startMs === null) {
+    return { valid: false, days: 0, hours: 0, minutes: 0, seconds: 0, hmsText: "", sinceText: "" };
+  }
+  const nowMs = nowDate instanceof Date ? nowDate.getTime() : Number(nowDate) || Date.now();
+  const diffSec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const days = Math.floor(diffSec / 86400);
+  const hours = Math.floor((diffSec % 86400) / 3600);
+  const minutes = Math.floor((diffSec % 3600) / 60);
+  const seconds = diffSec % 60;
+  const p2 = (n) => String(n).padStart(2, "0");
+
+  const startDt = new Date(startMs);
+  const sinceText = `Since ${startDt.getFullYear()}.${p2(startDt.getMonth() + 1)}.${p2(startDt.getDate())} ${p2(startDt.getHours())}:${p2(startDt.getMinutes())}:${p2(startDt.getSeconds())}`;
+  const hmsText =
+    locale === "zh-CN"
+      ? `${p2(hours)}时 ${p2(minutes)}分 ${p2(seconds)}秒`
+      : `${p2(hours)}h ${p2(minutes)}m ${p2(seconds)}s`;
+
+  return { valid: true, days, hours, minutes, seconds, hmsText, sinceText };
+}
+
+function buildSprocketStripHtml(holeCount) {
+  let out = '<div class="film-sprockets">';
+  for (let i = 0; i < holeCount; i++) out += '<span class="film-hole"></span>';
+  return `${out}</div>`;
+}
+
+function buildFilmTrackMarkup(urls, opts) {
+  // Ensure enough frames to cover wide 2560px monitors smoothly without gaps
+  let pool = urls.slice();
+  while (pool.length > 0 && pool.length < opts.minPool) {
+    pool = pool.concat(urls);
+  }
+  const doubled = pool.concat(pool);
+  const animName = opts.dir === "right" ? "luminaFilmScrollRight" : "luminaFilmScrollLeft";
+  const dur = Math.max(12, Math.round((opts.baseDur / opts.speed) * 100) / 100);
+  const cells = doubled
+    .map((src, i) => {
+      const codeNum = String((i % urls.length) + 1).padStart(2, "0");
+      return `
+        <div class="film-cell" style="width:${opts.cellW}px;">
+          ${buildSprocketStripHtml(opts.holes)}
+          <div class="film-code"><span>${fsEsc(opts.prefix)}</span><span>${codeNum}A</span></div>
+          <div class="film-photo-box" style="height:${opts.cellH}px;">
+            <img src="${fsEsc(src)}" alt="" decoding="async" draggable="false" />
+          </div>
+          <div class="film-code"><span>35MM</span><span>▸ ${codeNum}</span></div>
+          ${buildSprocketStripHtml(opts.holes)}
+        </div>`;
+    })
+    .join("");
+
+  return `<div class="film-track ${opts.stripClass}" style="animation-name:${animName};animation-duration:${dur}s;">${cells}</div>`;
+}
+
+export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstrip.lumina.local/") {
+  if (!filmstripCfg || !filmstripCfg.enabled) return "";
+  const photos = Array.isArray(filmstripCfg.photos) ? filmstripCfg.photos : [];
+  const urls = photos
+    .map((p) => {
+      if (typeof p === "string") return p;
+      if (p?.url) return String(p.url);
+      if (p?.fileName) return `${baseUrl}${encodeURIComponent(String(p.fileName))}`;
+      return "";
+    })
+    .filter(Boolean);
+
+  if (urls.length === 0) return "";
+
+  const style = ["A", "B", "C", "D"].includes(filmstripCfg.style) ? filmstripCfg.style : "C";
+  const speed = Math.max(0.3, Math.min(2.5, Number(filmstripCfg.speed) || 1.0));
+  const half = Math.max(1, Math.ceil(urls.length / 2));
+  const topSet = urls.slice(0, half);
+  const botSet = urls.length > 1 ? urls.slice(half) : urls;
+  const stripClass = style === "B" ? "film-strip-cream" : "film-strip-dark";
+
+  if (style === "A" || style === "B") {
+    return `
+      <div class="film-bg film-bg-${style}"></div>
+      <div class="film-band film-band-top">
+        ${buildFilmTrackMarkup(topSet, {
+          stripClass,
+          cellW: 256,
+          cellH: 158,
+          baseDur: 64,
+          speed,
+          dir: "right",
+          prefix: style === "B" ? "FUJI 200" : "PORTRA 400",
+          holes: 8,
+          minPool: 10,
+        })}
+      </div>
+      <div class="film-band film-band-bot">
+        ${buildFilmTrackMarkup(botSet, {
+          stripClass,
+          cellW: 256,
+          cellH: 158,
+          baseDur: 70,
+          speed,
+          dir: "left",
+          prefix: style === "B" ? "MEMORY" : "KODAK 5219",
+          holes: 8,
+          minPool: 10,
+        })}
+      </div>
+      <div class="film-grain"></div>
+    `;
+  }
+
+  if (style === "C") {
+    return `
+      <div class="film-bg film-bg-C"></div>
+      <div class="film-band film-band-diag-top">
+        ${buildFilmTrackMarkup(topSet, {
+          stripClass: "film-strip-dark",
+          cellW: 274,
+          cellH: 174,
+          baseDur: 68,
+          speed,
+          dir: "left",
+          prefix: "CINE 800T",
+          holes: 9,
+          minPool: 10,
+        })}
+      </div>
+      <div class="film-band film-band-diag-bot">
+        ${buildFilmTrackMarkup(botSet, {
+          stripClass: "film-strip-dark",
+          cellW: 274,
+          cellH: 174,
+          baseDur: 62,
+          speed,
+          dir: "right",
+          prefix: "PORTRA 400",
+          holes: 9,
+          minPool: 10,
+        })}
+      </div>
+      <div class="film-diag-glow"></div>
+      <div class="film-grain"></div>
+    `;
+  }
+
+  // Style D: Widescreen Panorama Strip
+  return `
+    <div class="film-bg film-bg-D"></div>
+    <div class="film-band film-band-wide">
+      ${buildFilmTrackMarkup(urls, {
+        stripClass: "film-strip-dark",
+        cellW: 400,
+        cellH: 560,
+        baseDur: 126,
+        speed,
+        dir: "left",
+        prefix: "PANAVISION 35",
+        holes: 12,
+        minPool: 8,
+      })}
+    </div>
+    <div class="film-wide-scrim"></div>
+    <div class="film-grain"></div>
+  `;
+}

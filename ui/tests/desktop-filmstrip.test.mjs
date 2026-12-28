@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  CLOCK_STYLE_PRESETS,
+  FILMSTRIP_STYLE_PRESETS,
+  buildFilmstripLayerHtml,
+  computeLoveElapsed,
+  resolveClockFontStack,
+  resolveUiFontStack,
+} from "../src/desktop-filmstrip.mjs";
+import { DEFAULT_CONFIG, normalizeConfig } from "../src/state-machine.mjs";
+
+test("computeLoveElapsed calculates exact days, hours, minutes, and seconds", () => {
+  const now = new Date(2025, 6, 15, 22, 45, 30);
+  const res = computeLoveElapsed("2025-06-15T10:30:00", now, "zh-CN");
+  assert.equal(res.valid, true);
+  assert.equal(res.days, 30);
+  assert.equal(res.hours, 12);
+  assert.equal(res.minutes, 15);
+  assert.equal(res.seconds, 30);
+  assert.equal(res.hmsText, "12时 15分 30秒");
+  assert.equal(res.sinceText, "Since 2025.06.15 10:30:00");
+});
+
+test("computeLoveElapsed safely handles empty or invalid start dates", () => {
+  assert.equal(computeLoveElapsed("", new Date()).valid, false);
+  assert.equal(computeLoveElapsed("not-a-date", new Date()).valid, false);
+});
+
+test("resolveUiFontStack and resolveClockFontStack keep UI font and Clock font strictly independent", () => {
+  const uiStack = resolveUiFontStack("狸叶黑体");
+  assert.match(uiStack, /"LuminaLiYe"/);
+  assert.match(uiStack, /"狸叶黑体"/);
+
+  const defaultLiquid = resolveClockFontStack("liquid-glass", "");
+  assert.match(defaultLiquid, /Bahnschrift Light/);
+  assert.doesNotMatch(defaultLiquid, /狸叶黑体/);
+
+  const customClock = resolveClockFontStack("editorial-serif", "Garamond");
+  assert.ok(customClock.startsWith('"Garamond"'));
+  assert.match(customClock, /Bodoni MT/);
+});
+
+test("buildFilmstripLayerHtml builds diagonal style C and returns empty when disabled or no photos", () => {
+  assert.equal(buildFilmstripLayerHtml({ enabled: false, style: "C", photos: [{ fileName: "a.jpg" }] }), "");
+  assert.equal(buildFilmstripLayerHtml({ enabled: true, style: "C", photos: [] }), "");
+
+  const html = buildFilmstripLayerHtml(
+    {
+      enabled: true,
+      style: "C",
+      speed: 1.0,
+      photos: [{ fileName: "p1.jpg" }, { fileName: "p2.jpg" }],
+    },
+    "https://filmstrip.lumina.local/",
+  );
+  assert.match(html, /film-bg-C/);
+  assert.match(html, /film-band-diag-top/);
+  assert.match(html, /film-band-diag-bot/);
+  assert.match(html, /https:\/\/filmstrip\.lumina\.local\/p1\.jpg/);
+  assert.match(html, /luminaFilmScrollLeft/);
+  assert.match(html, /luminaFilmScrollRight/);
+});
+
+test("normalizeConfig preserves defaults and sanitizes filmstrip, clock, UI font, and loveTimer fields", () => {
+  assert.equal(DEFAULT_CONFIG.desktop.clockStyle, "liquid-glass");
+  assert.equal(DEFAULT_CONFIG.desktop.filmstrip.style, "C");
+  assert.equal(DEFAULT_CONFIG.desktop.filmstrip.enabled, false);
+  assert.equal(DEFAULT_CONFIG.desktop.loveTimer.enabled, false);
+
+  const cfg = normalizeConfig({
+    appearance: { uiFont: "狸叶黑体" },
+    desktop: {
+      clockStyle: "editorial-serif",
+      clockFont: "Bodoni MT",
+      loveTimer: { enabled: true, startIso: "2025-06-15T10:30:00", label: "与你相伴的第", mode: "full" },
+      filmstrip: {
+        enabled: true,
+        style: "C",
+        speed: 9.5,
+        paused: false,
+        pauseOnFullscreen: true,
+        watchFolder: "D:\\Photos",
+        photos: [{ id: "1", fileName: "frame_1.jpg", sourceName: "a.jpg", addedAt: 100 }],
+      },
+    },
+  });
+  assert.equal(cfg.appearance.uiFont, "狸叶黑体");
+  assert.equal(cfg.desktop.clockStyle, "editorial-serif");
+  assert.equal(cfg.desktop.clockFont, "Bodoni MT");
+  assert.equal(cfg.desktop.loveTimer.enabled, true);
+  assert.equal(cfg.desktop.filmstrip.style, "C");
+  assert.equal(cfg.desktop.filmstrip.speed, 2.2);
+  assert.equal(cfg.desktop.filmstrip.photos.length, 1);
+  assert.ok(Object.keys(CLOCK_STYLE_PRESETS).includes("liquid-glass"));
+  assert.ok(Object.keys(FILMSTRIP_STYLE_PRESETS).includes("C"));
+});

@@ -1,4 +1,19 @@
+@font-face {
+  font-family: "LuminaLiYe";
+  src: local("狸叶黑体"), local("LeeeafHei"), local("LeeeafHei-Regular"), local("Microsoft YaHei UI");
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "LuminaLiYe";
+  src: local("Microsoft YaHei UI Bold"), local("狸叶黑体"), local("LeeeafHei");
+  font-weight: 700;
+  font-style: normal;
+}
+
 :root {
+  --lumina-ui-font: "Segoe UI Variable Display", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
   --island-bg: rgba(0, 0, 0, 0.96);
   --island-rim: rgba(232, 238, 245, 0.18);
   --island-catchlight: rgba(255, 255, 255, 0.20);
@@ -35,7 +50,7 @@ body {
   height: 100%;
   overflow: hidden;
   background: transparent;
-  font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Microsoft YaHei UI", sans-serif;
+  font-family: var(--lumina-ui-font);
   color: var(--island-ink-primary);
   -webkit-font-smoothing: antialiased;
   user-select: none;
