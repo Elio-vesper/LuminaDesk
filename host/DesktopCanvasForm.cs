@@ -7,6 +7,7 @@ public readonly record struct DesktopZOrderPlacement(bool NeedsMove, IntPtr Inse
 public sealed class DesktopCanvasForm : WebSurfaceForm
 {
     private bool _inZSync;
+    private bool _inputFocusMode;
 
     public DesktopCanvasForm()
     {
@@ -17,7 +18,21 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         SyncToPrimaryMonitor();
     }
 
-    protected override bool ShowWithoutActivation => true;
+    protected override bool ShowWithoutActivation => !_inputFocusMode;
+
+    public void SetInputFocusMode(bool active)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        _inputFocusMode = active;
+        int ex = GetWindowLong(Handle, GWL_EXSTYLE);
+        if (active) ex &= ~WS_EX_NOACTIVATE;
+        else ex |= WS_EX_NOACTIVATE;
+        SetWindowLong(Handle, GWL_EXSTYLE, ex);
+        if (active)
+        {
+            Services.RunningAppsService.ForceFocusWindow(Handle);
+        }
+    }
 
     protected override CreateParams CreateParams
     {
@@ -116,8 +131,11 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     {
         if (m.Msg == WM_MOUSEACTIVATE)
         {
-            m.Result = new IntPtr(MA_NOACTIVATE);
-            return;
+            if (!_inputFocusMode)
+            {
+                m.Result = new IntPtr(MA_NOACTIVATE);
+                return;
+            }
         }
 
         if (m.Msg == WM_WINDOWPOSCHANGING && m.LParam != IntPtr.Zero && !_inZSync)
@@ -222,6 +240,7 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+    [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);

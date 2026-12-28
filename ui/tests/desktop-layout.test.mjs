@@ -6,15 +6,25 @@ import {
   applyResizeDelta,
 } from "../src/desktop-layout.mjs";
 
-test("resolveWidgetRect returns non-overlapping defaults for clock, calendar, and folders", () => {
-  const clock = resolveWidgetRect("clock", null, 0, 1707, 1067);
-  const cal = resolveWidgetRect("calendar", null, 0, 1707, 1067);
-  const f0 = resolveWidgetRect("folder", null, 0, 1707, 1067);
-  const f1 = resolveWidgetRect("folder", null, 1, 1707, 1067);
+test("resolveWidgetRect places clock in center, calendar top-left, 3 modules bottom-left, fav-apps top-right, all-apps bottom-right", () => {
+  const vw = 1707;
+  const vh = 1067;
+  const clock = resolveWidgetRect("clock", null, 0, vw, vh, "clock");
+  const cal = resolveWidgetRect("calendar", null, 0, vw, vh, "calendar");
+  const f0 = resolveWidgetRect("folder", null, 0, vw, vh, "folder:smart-folders");
+  const f1 = resolveWidgetRect("folder", null, 1, vw, vh, "folder:smart-word");
+  const fav = resolveWidgetRect("favapps", null, 0, vw, vh, "folder:fav-apps");
+  const all = resolveWidgetRect("allapps", null, 0, vw, vh, "folder:all-apps");
 
-  assert.ok(cal.y >= clock.y + clock.h);
-  assert.ok(f0.x >= clock.x + clock.w);
-  assert.ok(f1.x >= f0.x + f0.w);
+  // Clock roughly centered
+  assert.ok(Math.abs(clock.x + clock.w / 2 - vw / 2) < 10);
+  // Calendar top-left
+  assert.ok(cal.x < 100 && cal.y < 100);
+  // 3 smart modules bottom-left row
+  assert.ok(f0.y > vh / 2 && f1.x >= f0.x + f0.w);
+  // Favorite apps top-right, All apps bottom-right
+  assert.ok(fav.x > vw / 2 && fav.y < 100);
+  assert.ok(all.x > vw / 2 && all.y > vh / 2);
 });
 
 test("applyDragDelta moves widget smoothly while clamping inside viewport below Dynamic Island", () => {
@@ -32,8 +42,8 @@ test("applyResizeDelta respects min/max constraints and viewport boundaries", ()
   const start = { x: 100, y: 100, w: 200, h: 200 };
   const shrunk = applyResizeDelta(start, -180, -180, "folder", 1600, 900);
   assert.equal(shrunk.w, 132);
-  assert.equal(shrunk.h, 156);
+  assert.equal(shrunk.h, 146);
 
   const grown = applyResizeDelta(start, 800, 800, "clock", 1600, 900);
-  assert.ok(grown.w <= 640 && grown.h <= 320);
+  assert.ok(grown.w <= 720 && grown.h <= 340);
 });

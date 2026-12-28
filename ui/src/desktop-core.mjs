@@ -170,3 +170,51 @@ export function buildCalendarGrid(year, monthIndex, todayDate = new Date()) {
 
   return { year, monthIndex, cells };
 }
+
+export function formatIsoDate(year, monthIndex, day) {
+  const y = String(year).padStart(4, "0");
+  const m = String(monthIndex + 1).padStart(2, "0");
+  const d = String(day).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function getEventsForDate(importantDays, year, monthIndex, day) {
+  if (!Array.isArray(importantDays) || importantDays.length === 0) return [];
+  const iso = formatIsoDate(year, monthIndex, day);
+  const mmdd = iso.slice(5);
+  return importantDays.filter((ev) => {
+    if (!ev || typeof ev.date !== "string") return false;
+    if (ev.repeatYearly) return ev.date.slice(5) === mmdd;
+    return ev.date === iso;
+  });
+}
+
+export function computeUpcomingDays(importantDays, todayDate = new Date()) {
+  if (!Array.isArray(importantDays) || importantDays.length === 0) return [];
+  const startToday = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate());
+  const msPerDay = 86_400_000;
+
+  return importantDays
+    .map((ev) => {
+      if (!ev || typeof ev.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(ev.date)) return null;
+      const [y, m, d] = ev.date.split("-").map(Number);
+      let target;
+      if (ev.repeatYearly) {
+        target = new Date(startToday.getFullYear(), m - 1, d);
+        if (target < startToday) {
+          target = new Date(startToday.getFullYear() + 1, m - 1, d);
+        }
+      } else {
+        target = new Date(y, m - 1, d);
+      }
+      const diffDays = Math.round((target.getTime() - startToday.getTime()) / msPerDay);
+      return { ...ev, diffDays };
+    })
+    .filter(Boolean)
+    .sort((a, b) => {
+      const aFuture = a.diffDays >= 0 ? 0 : 1;
+      const bFuture = b.diffDays >= 0 ? 0 : 1;
+      if (aFuture !== bFuture) return aFuture - bFuture;
+      return Math.abs(a.diffDays) - Math.abs(b.diffDays);
+    });
+}

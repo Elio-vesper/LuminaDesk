@@ -1,17 +1,22 @@
 :root {
-  --desk-bg: transparent;
-  --desk-card-border: transparent;
-  --desk-card-hover-bg: rgba(15, 23, 42, 0.22);
-  --desk-card-hover-border: rgba(255, 255, 255, 0.28);
-  --desk-card-shadow: none;
-  --desk-blur: 0px;
-  --desk-well: transparent;
-  --desk-cell-bg: transparent;
+  --desk-bg: rgba(15, 23, 42, 0.24);
+  --desk-card-border: rgba(255, 255, 255, 0.26);
+  --desk-card-top-rim: rgba(255, 255, 255, 0.48);
+  --desk-card-hover-bg: rgba(15, 23, 42, 0.34);
+  --desk-card-hover-border: rgba(255, 255, 255, 0.44);
+  --desk-card-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.28),
+    0 6px 14px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 var(--desk-card-top-rim),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+  --desk-blur: 16px;
+  --desk-well: rgba(255, 255, 255, 0.09);
+  --desk-cell-bg: rgba(255, 255, 255, 0.10);
   --desk-ink-primary: #FFFFFF;
   --desk-ink-body: rgba(255, 255, 255, 0.94);
-  --desk-ink-muted: rgba(255, 255, 255, 0.84);
-  --desk-text-shadow: 0 2px 14px rgba(0, 0, 0, 0.62), 0 1px 3px rgba(0, 0, 0, 0.52);
-  --desk-modal-bg: rgba(248, 251, 255, 0.92);
+  --desk-ink-muted: rgba(255, 255, 255, 0.80);
+  --desk-text-shadow: 0 2px 10px rgba(0, 0, 0, 0.52), 0 1px 2px rgba(0, 0, 0, 0.44);
+  --desk-modal-bg: rgba(248, 251, 255, 0.94);
   --desk-modal-ink: #0F172A;
   --desk-modal-muted: #475569;
   --desk-modal-well: rgba(15, 23, 42, 0.06);
@@ -45,48 +50,51 @@ body {
   height: 100vh;
   position: relative;
   overflow: hidden;
+  perspective: 1100px;
 }
 
-/* Free-Positioned & Resizable Widgets */
+/* Free-Positioned & Resizable 3D Spatial Widgets */
 .desktop-widget {
   position: absolute;
   border-radius: 26px;
   touch-action: none;
   cursor: grab;
   transition:
+    transform 220ms var(--desk-ease),
     background-color 180ms ease,
     border-color 180ms ease,
-    box-shadow 180ms ease;
+    box-shadow 220ms ease;
+}
+
+.bento-3d {
+  background: var(--desk-bg);
+  border: 1px solid var(--desk-card-border);
+  box-shadow: var(--desk-card-shadow);
+  backdrop-filter: blur(var(--desk-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--desk-blur)) saturate(160%);
+  color: var(--desk-ink-primary);
+}
+
+.bento-3d:hover {
+  background: var(--desk-card-hover-bg);
+  border-color: var(--desk-card-hover-border);
+  transform: translateY(-4px);
+  box-shadow:
+    0 28px 56px rgba(0, 0, 0, 0.34),
+    0 10px 20px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 var(--desk-card-top-rim),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16);
 }
 
 .desktop-widget[data-interacting="drag"] {
   cursor: grabbing;
-  z-index: 20;
-  background: var(--desk-card-hover-bg);
-  border-color: var(--desk-card-hover-border);
-  backdrop-filter: blur(14px);
+  z-index: 25;
+  transform: scale(1.02);
 }
 
 .desktop-widget[data-interacting="resize"] {
-  z-index: 20;
-  background: var(--desk-card-hover-bg);
+  z-index: 25;
   border-color: var(--desk-accent);
-  backdrop-filter: blur(14px);
-}
-
-.bento-glass {
-  background: var(--desk-bg);
-  border: 1px solid var(--desk-card-border);
-  box-shadow: var(--desk-card-shadow);
-  backdrop-filter: blur(var(--desk-blur)) saturate(155%);
-  -webkit-backdrop-filter: blur(var(--desk-blur)) saturate(155%);
-  color: var(--desk-ink-primary);
-}
-
-.desktop-stage[data-material="transparent"] .desktop-widget:hover {
-  background: var(--desk-card-hover-bg);
-  border-color: var(--desk-card-hover-border);
-  backdrop-filter: blur(12px);
 }
 
 .widget-resize-handle {
@@ -98,7 +106,7 @@ body {
   border-radius: 6px;
   cursor: nwse-resize;
   opacity: 0;
-  transition: opacity 150ms ease, background-color 150ms ease;
+  transition: opacity 150ms ease;
 }
 
 .widget-resize-handle::after {
@@ -119,40 +127,72 @@ body {
   opacity: 1;
 }
 
-/* Clock Card — Scales fluidly with width & height */
-.clock-card {
-  padding: 14px 18px;
+/* Center Sculpted 3D Dimensional Clock (No boxy slab!) */
+.clock-3d {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 10px 16px;
   display: flex;
   flex-direction: column;
+  align-items: center;
   justify-content: center;
-  gap: 4px;
-  overflow: hidden;
+  gap: 10px;
+  overflow: visible;
+}
+
+.clock-3d:hover,
+.clock-3d[data-interacting] {
+  background: rgba(15, 23, 42, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
 }
 
 .clock-time {
-  font-size: clamp(32px, min(calc(var(--w, 292px) * 0.25), calc(var(--h, 132px) * 0.56)), 140px);
-  font-weight: 300;
+  font-size: clamp(54px, min(calc(var(--w, 420px) * 0.28), calc(var(--h, 176px) * 0.64)), 168px);
+  font-weight: 700;
   letter-spacing: -0.04em;
-  line-height: 1.0;
+  line-height: 0.96;
   font-variant-numeric: tabular-nums;
-  color: var(--desk-ink-primary);
-  text-shadow: var(--desk-text-shadow);
+  color: #FFFFFF;
+  text-shadow:
+    0 1px 0 rgba(248, 250, 252, 0.96),
+    0 2px 0 rgba(226, 232, 240, 0.86),
+    0 3px 0 rgba(148, 163, 184, 0.72),
+    0 4px 0 rgba(100, 116, 139, 0.56),
+    0 5px 0 rgba(51, 65, 85, 0.44),
+    0 6px 0 rgba(15, 23, 42, 0.34),
+    0 14px 28px rgba(0, 0, 0, 0.56),
+    0 26px 52px rgba(0, 0, 0, 0.34);
   white-space: nowrap;
 }
 
-.clock-date {
-  font-size: clamp(12px, calc(var(--w, 292px) * 0.055), 24px);
-  font-weight: 500;
-  color: var(--desk-ink-muted);
-  text-shadow: var(--desk-text-shadow);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.desktop-stage[data-ink="dark"] .clock-time {
+  color: #0F172A;
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 0 rgba(203, 213, 225, 0.90),
+    0 3px 0 rgba(148, 163, 184, 0.75),
+    0 4px 0 rgba(100, 116, 139, 0.55),
+    0 12px 24px rgba(15, 23, 42, 0.30);
 }
 
-/* Calendar Card */
+.clock-date-pill {
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.40);
+  backdrop-filter: blur(12px);
+  font-size: clamp(12px, calc(var(--w, 420px) * 0.036), 18px);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: #F8FAFC;
+  white-space: nowrap;
+}
+
+/* Top-Left Anniversary Calendar Card */
 .calendar-card {
-  padding: 14px 16px;
+  padding: 14px 16px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -163,13 +203,13 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .cal-month {
-  font-size: clamp(13px, calc(var(--w, 292px) * 0.052), 20px);
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   color: var(--desk-ink-primary);
   text-shadow: var(--desk-text-shadow);
 }
@@ -182,37 +222,41 @@ body {
 
 .cal-btn {
   appearance: none;
-  border: 0;
-  background: rgba(128, 128, 128, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.14);
   color: var(--desk-ink-primary);
   font-family: inherit;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
   height: 24px;
   min-width: 24px;
   padding: 0 7px;
   border-radius: 999px;
   cursor: pointer;
-  text-shadow: var(--desk-text-shadow);
-  transition: background-color 140ms ease;
+  transition: background-color 140ms ease, transform 120ms ease;
 }
 
 .cal-btn:hover {
-  background: rgba(128, 128, 128, 0.36);
+  background: rgba(255, 255, 255, 0.28);
+  transform: scale(1.06);
+}
+
+.cal-btn-add {
+  background: rgba(0, 122, 255, 0.72);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #FFFFFF;
 }
 
 .cal-grid {
-  flex: 1;
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  grid-template-rows: auto repeat(6, 1fr);
   gap: 2px;
   text-align: center;
   align-items: center;
 }
 
 .cal-dow {
-  font-size: clamp(10px, calc(var(--w, 292px) * 0.038), 14px);
+  font-size: 11px;
   font-weight: 600;
   color: var(--desk-ink-muted);
   text-shadow: var(--desk-text-shadow);
@@ -220,25 +264,33 @@ body {
 }
 
 .cal-cell {
-  height: 100%;
-  min-height: 24px;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  height: 28px;
   border-radius: 999px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: clamp(11px, calc(var(--w, 292px) * 0.044), 17px);
-  font-weight: 500;
+  gap: 1px;
+  font-size: 12px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--desk-ink-primary);
   text-shadow: var(--desk-text-shadow);
+  cursor: pointer;
+  position: relative;
+  transition: background-color 120ms ease;
+}
+
+.cal-cell:hover {
+  background: rgba(255, 255, 255, 0.18);
 }
 
 .cal-cell[data-muted="true"] {
-  opacity: 0.40;
-}
-
-.cal-cell[data-weekend="true"]:not([data-today="true"]) {
-  color: var(--desk-ink-muted);
+  opacity: 0.38;
 }
 
 .cal-cell[data-today="true"] {
@@ -246,12 +298,174 @@ body {
   color: #FFFFFF;
   font-weight: 700;
   text-shadow: none;
-  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.44);
+  box-shadow: 0 4px 12px rgba(0, 122, 255, 0.48);
 }
 
-/* Large Folder Card — Pure transparent icons floating on wallpaper */
+.cal-ev-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 999px;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.8);
+}
+
+.cal-events-box {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cal-empty-events {
+  font-size: 11.5px;
+  color: var(--desk-ink-muted);
+  text-align: center;
+  padding: 4px 0;
+}
+
+.cal-event-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.cal-event-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cal-event-ico {
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.cal-event-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--desk-ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-event-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cal-event-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ev-color, #FB7185);
+  color: #FFFFFF;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-event-del {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--desk-ink-muted);
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0;
+  padding: 0 2px;
+  transition: opacity 120ms ease;
+}
+
+.cal-event-row:hover .cal-event-del {
+  opacity: 1;
+}
+
+/* Top-Right Favorite Apps 3D Launcher Card */
+.fav-apps-card {
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.fav-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fav-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fav-app-tile {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.10);
+  border-radius: 16px;
+  padding: 7px 4px;
+  color: var(--desk-ink-primary);
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  transition: transform 170ms var(--desk-ease), background-color 140ms ease;
+}
+
+.fav-app-tile:hover {
+  background: rgba(255, 255, 255, 0.22);
+  transform: translateY(-3px) scale(1.04);
+}
+
+.fav-app-ico {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fav-app-ico img,
+.fav-app-ico svg {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.28));
+}
+
+.fav-app-name {
+  font-size: 11px;
+  font-weight: 600;
+  text-shadow: var(--desk-text-shadow);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Bottom-Left 3 Compact Modules & Bottom-Right All Apps Hub */
 .large-folder-card {
-  padding: 12px;
+  padding: 11px 12px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -263,21 +477,22 @@ body {
   flex: 1;
   min-height: 0;
   width: 100%;
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--desk-well);
   padding: 6px;
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   grid-template-rows: repeat(2, 1fr);
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   justify-items: center;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.14);
 }
 
 .folder-mini-cell {
   width: 100%;
   height: 100%;
-  border-radius: 14px;
+  border-radius: 11px;
   background: var(--desk-cell-bg);
   display: flex;
   align-items: center;
@@ -290,10 +505,10 @@ body {
 .folder-mini-cell svg {
   width: 82%;
   height: 82%;
-  max-width: 72px;
-  max-height: 72px;
+  max-width: 58px;
+  max-height: 58px;
   object-fit: contain;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.28));
 }
 
 .folder-meta {
@@ -301,13 +516,13 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
-  padding: 0 4px;
+  padding: 0 3px;
   flex-shrink: 0;
 }
 
 .folder-title {
-  font-size: clamp(12px, calc(var(--w, 178px) * 0.08), 18px);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--desk-ink-primary);
   text-shadow: var(--desk-text-shadow);
   white-space: nowrap;
@@ -323,11 +538,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Expanded Folder Overlay Modal (frosted readable sheet when clicked open) */
+/* Modals (Folder / All Apps / Add Anniversary) */
 .folder-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.28);
+  background: rgba(15, 23, 42, 0.30);
   backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
@@ -338,18 +553,60 @@ body {
 }
 
 .folder-modal {
-  width: min(720px, 92vw);
+  width: min(740px, 92vw);
   max-height: min(560px, 78vh);
-  border-radius: 30px;
+  border-radius: 28px;
   background: var(--desk-modal-bg);
   color: var(--desk-modal-ink);
   border: 1px solid var(--desk-outer-ring);
-  box-shadow: 0 28px 64px rgba(15, 23, 42, 0.28), inset 0 1px 0 var(--desk-rim);
+  box-shadow: 0 28px 64px rgba(15, 23, 42, 0.30), inset 0 1px 0 var(--desk-rim);
   padding: 20px 22px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  animation: modal-pop 260ms var(--desk-ease) both;
+  animation: modal-pop 240ms var(--desk-ease) both;
+}
+
+.event-sheet {
+  width: min(400px, 90vw);
+}
+
+.event-form-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.event-repeat-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.event-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.event-tag-btn {
+  appearance: none;
+  border: 1px solid var(--desk-outer-ring);
+  background: var(--desk-modal-well);
+  width: 40px;
+  height: 36px;
+  border-radius: 12px;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.event-tag-btn[aria-pressed="true"] {
+  border-color: var(--desk-accent);
+  background: rgba(0, 122, 255, 0.14);
 }
 
 .modal-header {
@@ -397,8 +654,8 @@ body {
   color: var(--desk-modal-ink);
   font-family: inherit;
   font-size: 12px;
-  font-weight: 500;
-  padding: 6px 12px;
+  font-weight: 600;
+  padding: 6px 13px;
   border-radius: 999px;
   cursor: pointer;
 }
@@ -407,8 +664,10 @@ body {
   background: var(--desk-modal-well-hover);
 }
 
-.modal-pill-danger {
-  color: #EF4444;
+.modal-pill-primary {
+  background: var(--desk-accent);
+  border-color: var(--desk-accent);
+  color: #FFFFFF;
 }
 
 .modal-search {

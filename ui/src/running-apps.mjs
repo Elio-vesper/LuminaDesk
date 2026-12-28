@@ -4,7 +4,7 @@ import { pickAccentColor } from "./message-parser.mjs";
 export const CURATED_APP_RULES = Object.freeze([
   // Category: chat
   { key: "wechat", labelZh: "微信", labelEn: "WeChat", iconKey: "wechat", category: "chat", priority: 10, dotColor: "#07C160", exeRe: /(?:^|[\\/])(?:weixin|wechat)\.exe$/i },
-  { key: "qq", labelZh: "QQ", labelEn: "QQ", iconKey: "qq", category: "chat", priority: 20, dotColor: "#12B7F5", exeRe: /(?:^|[\\/])qq\.exe$/i },
+  { key: "qq", labelZh: "QQ", labelEn: "QQ", iconKey: "qq", category: "chat", priority: 20, dotColor: "#12B7F5", exeRe: /(?:^|[\\/])(?:qq|qqex)\.exe$/i },
   { key: "chatgpt", labelZh: "ChatGPT", labelEn: "ChatGPT", iconKey: "chatgpt", category: "chat", priority: 30, dotColor: "#10A37F", exeRe: /(?:^|[\\/])chatgpt\.exe$|openai\.codex/i },
   { key: "antigravity", labelZh: "Antigravity", labelEn: "Antigravity", iconKey: "antigravity", category: "chat", priority: 40, dotColor: "#818CF8", exeRe: /(?:^|[\\/])antigravity\.exe$/i },
   { key: "discord", labelZh: "Discord", labelEn: "Discord", iconKey: "chat", category: "chat", priority: 50, dotColor: "#5865F2", exeRe: /(?:^|[\\/])discord\.exe$/i },
@@ -15,7 +15,7 @@ export const CURATED_APP_RULES = Object.freeze([
 
   // Category: media
   { key: "netease", labelZh: "网易云音乐", labelEn: "NetEase Music", iconKey: "netease", category: "media", priority: 110, dotColor: "#E60026", exeRe: /(?:^|[\\/])cloudmusic\.exe$/i },
-  { key: "bilibili", labelZh: "哔哩哔哩", labelEn: "Bilibili", iconKey: "bilibili", category: "media", priority: 120, dotColor: "#FB7299", exeRe: /(?:^|[\\/])(?:哔哩哔哩|bilibili)\.exe$/i },
+  { key: "bilibili", labelZh: "哔哩哔哩", labelEn: "Bilibili", iconKey: "bilibili", category: "media", priority: 120, dotColor: "#FB7299", exeRe: /(?:^|[\\/])(?:哔哩哔哩|bilibili|app_bilibili)[^\\/]*\.exe$/i },
   { key: "qqmusic", labelZh: "QQ音乐", labelEn: "QQ Music", iconKey: "media", category: "media", priority: 130, dotColor: "#31C27C", exeRe: /(?:^|[\\/])qqmusic\.exe$/i },
   { key: "spotify", labelZh: "Spotify", labelEn: "Spotify", iconKey: "media", category: "media", priority: 140, dotColor: "#1DB954", exeRe: /(?:^|[\\/])spotify\.exe$/i },
   { key: "applemusic", labelZh: "Apple Music", labelEn: "Apple Music", iconKey: "media", category: "media", priority: 145, dotColor: "#FA243C", exeRe: /(?:^|[\\/])applemusic\.exe$/i },

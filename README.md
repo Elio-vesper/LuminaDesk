@@ -8,8 +8,8 @@
 
 ## Features / 核心特性
 
-### 1. Customizable Dynamic Island (Time · Dot · Wi-Fi & Bluetooth) / 自定义灵动岛
-- **Symmetric 3-Zone Wide Capsule**: Live tabular `HH:MM` clock on the left, iconic status/lens dot in the center, and live Windows Wi-Fi & Bluetooth indicators on the right — zero cluttered top menu bar.
+### 1. Customizable Dynamic Island (Time · Music · Dot · Interactive Wi-Fi & Bluetooth) / 自定义灵动岛
+- **Interactive 3-Zone Wide Capsule**: Live tabular `HH:MM` clock + live animated equalizer & playing track title on the left (with native SMTC + NetEase Cloud Music desktop fallback), iconic status dot in the center, and **clickable Wi-Fi & Bluetooth toggles** on the right (plus a 2-pill Quick Connectivity control strip inside the drawer; right-click or `›` opens Windows Wi-Fi/Bluetooth settings).
 - **Standalone Control Center App (`LuminaDesk 控制中心`)**: Clicking `⚙️` opens a full native macOS-style desktop settings window (5 clean sections: Dynamic Island, Desktop Modules, Floating Dock, Notifications, Background Apps) rather than cramming settings inside the narrow capsule dropdown.
 - **4 Optical Materials & Custom Tint**: Obsidian Ceramic (`黑曜陶瓷`), Smoked Acrylic (`烟熏磨砂`), Frosted Pearl (`珍珠毛玻璃`), and Crystal Clear (`晶莹高透`), plus curated swatches, inline HSL/Hex custom tint, opacity slider, and automatic WCAG luminance contrast switching.
 - **Dual-Slider Proportional Scaling (`大小 + 长短联动`)**:
@@ -19,11 +19,13 @@
 - **Background Running Apps & Media Controls (SMTC)**: Curated running apps + tray-minimized desktop app wake-up, user pin/unpin (`★`), smart category toggles (`Chat & AI`, `Music & Video`, `Games & Launchers`), and native Play/Pause/Prev/Next controls.
 - **Fullscreen Awareness**: Automatically hides over fullscreen videos and games while optionally letting incoming alerts pop out without stealing keyboard focus.
 
-### 2. Transparent, Freely Draggable & Resizable Bento Desktop / 纯粹透明自由排版桌面
-- Places a pure-transparent, borderless Bento layer cleanly behind normal windows over your desktop wallpaper (persisting smoothly through `Win+D`), with **direct drag-to-move** and **corner drag-to-resize** on every widget:
-  - **Transparent Clock Card (`透明时钟`)**
-  - **Transparent Monthly Calendar Card (`透明月历`)**
-  - **Transparent Expandable Large Folder Cards (`透明大文件夹`)**: Supports **both** live-linked real Windows folders (with subfolder browsing, search, and crisp macOS blue folder & **blue zipper archive icons** for `.zip` / `.7z` / `.rar` / `.tar` / `.gz`) **and** custom App Shortcut Groups — managed cleanly from the Control Center without desktop corner clutter!
+### 2. 3D Spatial Modular Desktop Canvas / 立体感模块化桌面
+- Translucent 3D spatial-glass widgets floating cleanly behind normal windows over your wallpaper (persisting smoothly through `Win+D`), with **direct drag-to-move** and **corner drag-to-resize** on every module:
+  - **Center 3D Dimensional Clock (`正中立体时钟`)**: Layered extruded 3D typography + floating date pill.
+  - **Top-Left Anniversary Calendar (`左上角纪念日日历`)**: Click any date or `+` to record anniversaries, birthdays, exams, and key dates (annual repeat + live day countdowns).
+  - **Bottom-Left Smart Desktop Collections (`左下角三枚桌面文档汇总`)**: Auto-synced **Desktop Folders (`文件夹汇总`)**, **Word Docs (`Word 汇总`)**, and **PDF Docs (`PDF 汇总`)**.
+  - **Top-Right Favorite Apps (`右上角常用应用`)**: Direct 1-click 3×2 tactile launcher for your favorite apps.
+  - **Bottom-Right All Apps Hub (`右下角应用汇总`)**: Searchable Launchpad modal listing all installed PC applications.
 
 ### 3. macOS-Style Auto-Hide Floating Dock with Start & Power Menu / 独立底部 Dock 与开始电源菜单
 - **Start & Power Popover (`开始与电源`)**: Far-left Start orb opens a sleek frosted popover with quick pinned apps, native Windows Start Menu, Control Center, Task Manager, and **Lock / Sleep / Restart / Shut Down** (with 2-step safety confirmation for Restart & Shut Down).

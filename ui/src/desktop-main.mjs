@@ -1,6 +1,9 @@
 import {
   buildCalendarGrid,
   classifyFileKind,
+  computeUpcomingDays,
+  formatIsoDate,
+  getEventsForDate,
   renderFileTypeSvg,
   sanitizeIconDataUri,
 } from "./desktop-core.mjs";
@@ -11,6 +14,13 @@ import {
 } from "./desktop-layout.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
+
+const EVENT_TAG_OPTIONS = [
+  { icon: "💖", color: "#FB7185" },
+  { icon: "🎂", color: "#F59E0B" },
+  { icon: "📚", color: "#38BDF8" },
+  { icon: "⭐", color: "#A78BFA" },
+];
 
 function esc(v) {
   return String(v ?? "")
@@ -30,24 +40,28 @@ function applyDesktopTheme(rootEl, desktopMaterial, transparentInk = "light") {
   if (isTransparent) {
     const darkInk = transparentInk === "dark";
     rootEl.dataset.dark = darkInk ? "false" : "true";
-    s.setProperty("--desk-bg", "transparent");
-    s.setProperty("--desk-card-border", "transparent");
-    s.setProperty("--desk-card-hover-bg", darkInk ? "rgba(255, 255, 255, 0.24)" : "rgba(15, 23, 42, 0.22)");
-    s.setProperty("--desk-card-hover-border", darkInk ? "rgba(15, 23, 42, 0.22)" : "rgba(255, 255, 255, 0.28)");
-    s.setProperty("--desk-card-shadow", "none");
-    s.setProperty("--desk-blur", "0px");
-    s.setProperty("--desk-well", "transparent");
-    s.setProperty("--desk-cell-bg", "transparent");
+    s.setProperty("--desk-bg", darkInk ? "rgba(255, 255, 255, 0.42)" : "rgba(15, 23, 42, 0.24)");
+    s.setProperty("--desk-card-border", darkInk ? "rgba(255, 255, 255, 0.72)" : "rgba(255, 255, 255, 0.26)");
+    s.setProperty("--desk-card-top-rim", darkInk ? "rgba(255, 255, 255, 0.92)" : "rgba(255, 255, 255, 0.48)");
+    s.setProperty("--desk-card-hover-bg", darkInk ? "rgba(255, 255, 255, 0.54)" : "rgba(15, 23, 42, 0.34)");
+    s.setProperty("--desk-card-hover-border", darkInk ? "rgba(15, 23, 42, 0.24)" : "rgba(255, 255, 255, 0.44)");
+    s.setProperty(
+      "--desk-card-shadow",
+      "0 20px 44px rgba(0, 0, 0, 0.28), 0 6px 14px rgba(0, 0, 0, 0.18), inset 0 1px 0 var(--desk-card-top-rim), inset 0 -1px 0 rgba(0, 0, 0, 0.16)",
+    );
+    s.setProperty("--desk-blur", "16px");
+    s.setProperty("--desk-well", darkInk ? "rgba(15, 23, 42, 0.06)" : "rgba(255, 255, 255, 0.09)");
+    s.setProperty("--desk-cell-bg", darkInk ? "rgba(255, 255, 255, 0.45)" : "rgba(255, 255, 255, 0.10)");
     s.setProperty("--desk-ink-primary", darkInk ? "#0F172A" : "#FFFFFF");
     s.setProperty("--desk-ink-body", darkInk ? "#1E293B" : "rgba(255, 255, 255, 0.94)");
-    s.setProperty("--desk-ink-muted", darkInk ? "#334155" : "rgba(255, 255, 255, 0.84)");
+    s.setProperty("--desk-ink-muted", darkInk ? "#334155" : "rgba(255, 255, 255, 0.80)");
     s.setProperty(
       "--desk-text-shadow",
       darkInk
-        ? "0 1px 10px rgba(255, 255, 255, 0.92), 0 0 3px rgba(255, 255, 255, 0.85)"
-        : "0 2px 14px rgba(0, 0, 0, 0.62), 0 1px 3px rgba(0, 0, 0, 0.52)",
+        ? "0 1px 8px rgba(255, 255, 255, 0.90)"
+        : "0 2px 10px rgba(0, 0, 0, 0.52), 0 1px 2px rgba(0, 0, 0, 0.44)",
     );
-    s.setProperty("--desk-modal-bg", "rgba(248, 251, 255, 0.92)");
+    s.setProperty("--desk-modal-bg", "rgba(248, 251, 255, 0.94)");
     s.setProperty("--desk-modal-ink", "#0F172A");
     s.setProperty("--desk-modal-muted", "#475569");
     s.setProperty("--desk-modal-well", "rgba(15, 23, 42, 0.06)");
@@ -69,16 +83,17 @@ function applyDesktopTheme(rootEl, desktopMaterial, transparentInk = "light") {
 
   if (dark) {
     s.setProperty("--desk-bg", preset.id === "obsidian" ? "rgba(10, 13, 20, 0.86)" : "rgba(18, 24, 36, 0.68)");
-    s.setProperty("--desk-card-border", "rgba(255, 255, 255, 0.16)");
-    s.setProperty("--desk-card-hover-bg", "rgba(24, 32, 48, 0.78)");
-    s.setProperty("--desk-card-hover-border", "rgba(255, 255, 255, 0.28)");
-    s.setProperty("--desk-card-shadow", "0 18px 42px rgba(0, 0, 0, 0.30)");
+    s.setProperty("--desk-card-border", "rgba(255, 255, 255, 0.18)");
+    s.setProperty("--desk-card-top-rim", "rgba(255, 255, 255, 0.28)");
+    s.setProperty("--desk-card-hover-bg", "rgba(24, 32, 48, 0.80)");
+    s.setProperty("--desk-card-hover-border", "rgba(255, 255, 255, 0.30)");
+    s.setProperty("--desk-card-shadow", "0 22px 48px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.24)");
     s.setProperty("--desk-well", "rgba(255, 255, 255, 0.08)");
     s.setProperty("--desk-cell-bg", "rgba(255, 255, 255, 0.08)");
     s.setProperty("--desk-ink-primary", "#F8FAFC");
     s.setProperty("--desk-ink-body", "#E2E8F0");
     s.setProperty("--desk-ink-muted", "#94A3B8");
-    s.setProperty("--desk-modal-bg", "rgba(16, 22, 34, 0.92)");
+    s.setProperty("--desk-modal-bg", "rgba(16, 22, 34, 0.94)");
     s.setProperty("--desk-modal-ink", "#F8FAFC");
     s.setProperty("--desk-modal-muted", "#94A3B8");
     s.setProperty("--desk-modal-well", "rgba(255, 255, 255, 0.08)");
@@ -87,16 +102,17 @@ function applyDesktopTheme(rootEl, desktopMaterial, transparentInk = "light") {
     s.setProperty("--desk-rim", "rgba(255, 255, 255, 0.20)");
   } else {
     s.setProperty("--desk-bg", "rgba(246, 249, 253, 0.72)");
-    s.setProperty("--desk-card-border", "rgba(15, 23, 42, 0.10)");
+    s.setProperty("--desk-card-border", "rgba(255, 255, 255, 0.76)");
+    s.setProperty("--desk-card-top-rim", "rgba(255, 255, 255, 0.96)");
     s.setProperty("--desk-card-hover-bg", "rgba(246, 249, 253, 0.84)");
     s.setProperty("--desk-card-hover-border", "rgba(15, 23, 42, 0.18)");
-    s.setProperty("--desk-card-shadow", "0 18px 42px rgba(15, 23, 42, 0.14)");
+    s.setProperty("--desk-card-shadow", "0 20px 44px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95)");
     s.setProperty("--desk-well", "rgba(15, 23, 42, 0.055)");
-    s.setProperty("--desk-cell-bg", "rgba(255, 255, 255, 0.42)");
+    s.setProperty("--desk-cell-bg", "rgba(255, 255, 255, 0.50)");
     s.setProperty("--desk-ink-primary", "#0F172A");
     s.setProperty("--desk-ink-body", "#1E293B");
     s.setProperty("--desk-ink-muted", "#475569");
-    s.setProperty("--desk-modal-bg", "rgba(250, 252, 255, 0.92)");
+    s.setProperty("--desk-modal-bg", "rgba(250, 252, 255, 0.94)");
     s.setProperty("--desk-modal-ink", "#0F172A");
     s.setProperty("--desk-modal-muted", "#475569");
     s.setProperty("--desk-modal-well", "rgba(15, 23, 42, 0.06)");
@@ -121,6 +137,12 @@ export async function bootDesktopCanvas() {
     searchQuery: "",
     appPickerOpen: false,
     installedApps: [],
+    eventModalOpen: false,
+    eventDraftDate: formatIsoDate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()),
+    eventDraftTitle: "",
+    eventDraftIcon: "💖",
+    eventDraftColor: "#FB7185",
+    eventDraftRepeat: true,
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
   };
@@ -167,22 +189,27 @@ export async function bootDesktopCanvas() {
     return `left:${rect.x}px;top:${rect.y}px;width:${rect.w}px;height:${rect.h}px;--w:${rect.w}px;--h:${rect.h}px;`;
   }
 
+  function syncModalFocus() {
+    const needsKeyboard = Boolean(state.openFolderId || state.eventModalOpen);
+    sendHost("desktop.setInputFocus", { active: needsKeyboard });
+  }
+
   function renderClockHtml() {
     if (state.config?.desktop?.showClock === false) return "";
     const { w, h } = getViewport();
     const saved = state.config?.desktop?.layout?.clock || null;
-    const rect = resolveWidgetRect("clock", saved, 0, w, h);
+    const rect = resolveWidgetRect("clock", saved, 0, w, h, "clock");
     const { timeStr, dateStr } = formatClock();
     return `
       <section
-        class="desktop-widget bento-glass clock-card"
+        class="desktop-widget clock-card clock-3d"
         data-widget-kind="clock"
         data-widget-id="clock"
         style="${rectStyle(rect)}"
         aria-label="Clock"
       >
         <div id="clock-time-val" class="clock-time">${timeStr}</div>
-        <div id="clock-date-val" class="clock-date">${esc(dateStr)}</div>
+        <div id="clock-date-val" class="clock-date-pill">${esc(dateStr)}</div>
         <div class="widget-resize-handle" data-resize="true" aria-hidden="true"></div>
       </section>
     `;
@@ -192,9 +219,12 @@ export async function bootDesktopCanvas() {
     if (state.config?.desktop?.showCalendar === false) return "";
     const { w, h } = getViewport();
     const saved = state.config?.desktop?.layout?.calendar || null;
-    const rect = resolveWidgetRect("calendar", saved, 0, w, h);
+    const rect = resolveWidgetRect("calendar", saved, 0, w, h, "calendar");
     const locale = getLocale();
+    const importantDays = state.config?.desktop?.importantDays || [];
     const grid = buildCalendarGrid(state.calYear, state.calMonth, new Date());
+    const upcoming = computeUpcomingDays(importantDays, new Date()).slice(0, 3);
+
     const dows =
       locale === "zh-CN"
         ? ["一", "二", "三", "四", "五", "六", "日"]
@@ -207,9 +237,35 @@ export async function bootDesktopCanvas() {
             year: "numeric",
           });
 
+    const upcomingHtml =
+      upcoming.length === 0
+        ? `<div class="cal-empty-events">${esc(t(locale, "importantNoDays"))}</div>`
+        : upcoming
+            .map((ev) => {
+              const badge =
+                ev.diffDays === 0
+                  ? t(locale, "importantToday")
+                  : ev.diffDays > 0
+                    ? t(locale, "importantDaysLeft", { n: ev.diffDays })
+                    : t(locale, "importantDaysAgo", { n: Math.abs(ev.diffDays) });
+              return `
+                <div class="cal-event-row">
+                  <span class="cal-event-left">
+                    <span class="cal-event-ico">${esc(ev.icon || "⭐")}</span>
+                    <span class="cal-event-title">${esc(ev.title)}</span>
+                  </span>
+                  <span class="cal-event-right">
+                    <span class="cal-event-badge" style="--ev-color:${esc(ev.color || "#FB7185")}">${esc(badge)}</span>
+                    <button type="button" class="cal-event-del" data-act="delete-event" data-ev-id="${esc(ev.id)}" title="Delete">×</button>
+                  </span>
+                </div>
+              `;
+            })
+            .join("");
+
     return `
       <section
-        class="desktop-widget bento-glass calendar-card"
+        class="desktop-widget bento-3d calendar-card"
         data-widget-kind="calendar"
         data-widget-id="calendar"
         style="${rectStyle(rect)}"
@@ -221,22 +277,38 @@ export async function bootDesktopCanvas() {
             <button type="button" class="cal-btn" data-act="cal-prev" aria-label="Previous month">‹</button>
             <button type="button" class="cal-btn" data-act="cal-today">${esc(t(locale, "desktopToday"))}</button>
             <button type="button" class="cal-btn" data-act="cal-next" aria-label="Next month">›</button>
+            <button type="button" class="cal-btn cal-btn-add" data-act="open-event-modal" title="${esc(t(locale, "addImportantDay"))}">+</button>
           </div>
         </div>
         <div class="cal-grid">
           ${dows.map((d) => `<div class="cal-dow">${d}</div>`).join("")}
           ${grid.cells
-            .map(
-              (c) => `
-                <div
+            .map((c) => {
+              const iso = formatIsoDate(c.year, c.month, c.day);
+              const evs = getEventsForDate(importantDays, c.year, c.month, c.day);
+              const tip = evs.map((e) => `${e.icon || "⭐"} ${e.title}`).join(" · ");
+              const dotColor = evs[0]?.color || "#FB7185";
+              return `
+                <button
+                  type="button"
                   class="cal-cell"
+                  data-act="pick-cal-date"
+                  data-date="${iso}"
                   data-muted="${!c.inMonth}"
                   data-weekend="${c.isWeekend}"
                   data-today="${c.isToday}"
-                >${c.day}</div>
-              `,
-            )
+                  data-has-event="${evs.length > 0}"
+                  title="${esc(tip)}"
+                >
+                  <span>${c.day}</span>
+                  ${evs.length > 0 ? `<span class="cal-ev-dot" style="background:${esc(dotColor)}"></span>` : ""}
+                </button>
+              `;
+            })
             .join("")}
+        </div>
+        <div class="cal-events-box">
+          ${upcomingHtml}
         </div>
         <div class="widget-resize-handle" data-resize="true" aria-hidden="true"></div>
       </section>
@@ -248,10 +320,51 @@ export async function bootDesktopCanvas() {
     const { w, h } = getViewport();
     const folders = state.config?.desktop?.folders || [];
     const layoutMap = state.config?.desktop?.layout || {};
+    let bottomLeftIdx = 0;
+
     return folders
-      .map((f, idx) => {
-        const saved = layoutMap[`folder:${f.id}`] || f.rect || null;
-        const rect = resolveWidgetRect("folder", saved, idx, w, h);
+      .map((f) => {
+        const widgetId = `folder:${f.id}`;
+        const isFav = f.kind === "fav-apps";
+        const isAll = f.kind === "all-apps";
+        const layoutKind = isFav ? "favapps" : isAll ? "allapps" : "folder";
+        const slotIdx = isFav || isAll ? 0 : bottomLeftIdx++;
+        const saved = layoutMap[widgetId] || f.rect || null;
+        const rect = resolveWidgetRect(layoutKind, saved, slotIdx, w, h, widgetId);
+
+        // Top-Right Direct 3x2 Favorite Apps Launcher Card!
+        if (isFav) {
+          const apps = Array.isArray(f.apps) ? f.apps : [];
+          return `
+            <section
+              class="desktop-widget bento-3d fav-apps-card"
+              data-widget-kind="favapps"
+              data-widget-id="${esc(widgetId)}"
+              style="${rectStyle(rect)}"
+            >
+              <div class="fav-head">
+                <span class="folder-title">${esc(f.title || t(locale, "favAppsTitle"))}</span>
+                <button type="button" class="cal-btn" data-act="open-folder" data-id="${esc(f.id)}" title="${esc(t(locale, "desktopAddApp"))}">+</button>
+              </div>
+              <div class="fav-grid">
+                ${apps
+                  .slice(0, 6)
+                  .map(
+                    (app) => `
+                      <button type="button" class="fav-app-tile" data-act="launch-fav-app" data-path="${esc(app.targetPath)}" title="${esc(app.name)}">
+                        <span class="fav-app-ico">${renderEntryIcon({ name: app.name, isDirectory: false, iconDataUri: app.iconDataUri })}</span>
+                        <span class="fav-app-name">${esc(app.name)}</span>
+                      </button>
+                    `,
+                  )
+                  .join("")}
+              </div>
+              <div class="widget-resize-handle" data-resize="true" aria-hidden="true"></div>
+            </section>
+          `;
+        }
+
+        // Smart Folders / Word / PDF / All Apps / Custom Folder cards
         const previewItems =
           f.kind === "apps"
             ? (f.apps || []).map((a) => ({
@@ -261,18 +374,33 @@ export async function bootDesktopCanvas() {
               }))
             : state.folderPreviews[f.id] || [];
         const top4 = previewItems.slice(0, 4);
+        const fallbackKind =
+          f.kind === "smart-word"
+            ? "doc"
+            : f.kind === "smart-pdf"
+              ? "pdf"
+              : f.kind === "smart-folders"
+                ? "folder"
+                : "app";
+
         const cells = [];
         for (let i = 0; i < 4; i++) {
           const item = top4[i];
-          cells.push(`<div class="folder-mini-cell">${item ? renderEntryIcon(item) : ""}</div>`);
+          const content = item
+            ? renderEntryIcon(item)
+            : i === 0 && top4.length === 0
+              ? renderFileTypeSvg(fallbackKind, fallbackKind === "doc" ? "a.docx" : fallbackKind === "pdf" ? "a.pdf" : "")
+              : "";
+          cells.push(`<div class="folder-mini-cell">${content}</div>`);
         }
+
         return `
           <div
             role="button"
             tabindex="0"
-            class="desktop-widget bento-glass large-folder-card"
-            data-widget-kind="folder"
-            data-widget-id="folder:${esc(f.id)}"
+            class="desktop-widget bento-3d large-folder-card"
+            data-widget-kind="${layoutKind}"
+            data-widget-id="${esc(widgetId)}"
             data-act="open-folder"
             data-id="${esc(f.id)}"
             style="${rectStyle(rect)}"
@@ -287,6 +415,52 @@ export async function bootDesktopCanvas() {
         `;
       })
       .join("");
+  }
+
+  function renderEventModalHtml(locale) {
+    if (!state.eventModalOpen) return "";
+    return `
+      <div class="folder-backdrop" data-act="close-modals">
+        <div class="folder-modal event-sheet" data-stop="true">
+          <div class="modal-header">
+            <span class="modal-title">${esc(t(locale, "importantDaysHeading"))}</span>
+            <button type="button" class="modal-pill-btn" data-act="close-modals">×</button>
+          </div>
+          <input
+            id="event-title-input"
+            type="text"
+            class="modal-search"
+            value="${esc(state.eventDraftTitle)}"
+            placeholder="${esc(t(locale, "importantTitlePlaceholder"))}"
+          />
+          <div class="event-form-row">
+            <input id="event-date-input" type="date" class="modal-search" value="${esc(state.eventDraftDate)}" />
+            <label class="event-repeat-chk">
+              <input id="event-repeat-input" type="checkbox" ${state.eventDraftRepeat ? "checked" : ""} />
+              <span>${esc(t(locale, "importantRepeatAnnual"))}</span>
+            </label>
+          </div>
+          <div class="event-tag-row">
+            ${EVENT_TAG_OPTIONS.map(
+              (opt) => `
+                <button
+                  type="button"
+                  class="event-tag-btn"
+                  data-act="pick-event-tag"
+                  data-icon="${opt.icon}"
+                  data-color="${opt.color}"
+                  aria-pressed="${state.eventDraftIcon === opt.icon ? "true" : "false"}"
+                >${opt.icon}</button>
+              `,
+            ).join("")}
+          </div>
+          <div class="modal-actions" style="justify-content:flex-end">
+            <button type="button" class="modal-pill-btn" data-act="close-modals">${esc(t(locale, "cancelLabel"))}</button>
+            <button type="button" class="modal-pill-btn modal-pill-primary" data-act="save-event">${esc(t(locale, "saveLabel"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function buildAppPickerItemsHtml(locale) {
@@ -309,15 +483,15 @@ export async function bootDesktopCanvas() {
 
   function buildFolderEntriesHtml(folder, locale) {
     const q = state.searchQuery.trim().toLowerCase();
-    const isDir = folder.kind === "directory";
-    const rawItems = isDir
-      ? state.openEntries
-      : (folder.apps || []).map((a) => ({
+    const isEditableAppGroup = folder.kind === "apps" || folder.kind === "fav-apps";
+    const rawItems = isEditableAppGroup
+      ? (folder.apps || []).map((a) => ({
           name: a.name,
           fullPath: a.targetPath,
           isDirectory: false,
           iconDataUri: a.iconDataUri || "",
-        }));
+        }))
+      : state.openEntries;
     const items = q ? rawItems.filter((it) => it.name.toLowerCase().includes(q)) : rawItems;
     if (items.length === 0) {
       return `<div class="modal-empty">${esc(t(locale, "desktopEmptyFolder"))}</div>`;
@@ -332,7 +506,7 @@ export async function bootDesktopCanvas() {
             data-path="${esc(entry.fullPath)}"
             data-index="${idx}"
           >
-            ${!isDir ? `<span class="entry-remove-dot" data-act="remove-app-from-group" data-path="${esc(entry.fullPath)}">×</span>` : ""}
+            ${isEditableAppGroup ? `<span class="entry-remove-dot" data-act="remove-app-from-group" data-path="${esc(entry.fullPath)}">×</span>` : ""}
             <div class="entry-icon-wrap">${renderEntryIcon(entry)}</div>
             <span class="entry-label">${esc(entry.name)}</span>
           </button>
@@ -343,6 +517,7 @@ export async function bootDesktopCanvas() {
 
   function renderExpandedModalHtml() {
     const locale = getLocale();
+    if (state.eventModalOpen) return renderEventModalHtml(locale);
     if (!state.openFolderId) return "";
     const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
     if (!folder) return "";
@@ -368,7 +543,8 @@ export async function bootDesktopCanvas() {
     }
 
     const isDir = folder.kind === "directory";
-    const canGoUp = isDir && state.currentSubPath && state.currentSubPath !== folder.path;
+    const isEditableAppGroup = folder.kind === "apps" || folder.kind === "fav-apps";
+    const canGoUp = Boolean(state.currentSubPath && (!isDir || state.currentSubPath !== folder.path));
 
     return `
       <div class="folder-backdrop" data-act="close-modals">
@@ -378,14 +554,15 @@ export async function bootDesktopCanvas() {
               ${canGoUp ? `<button type="button" class="modal-pill-btn" data-act="dir-up">← ${esc(t(locale, "desktopBackUp"))}</button>` : ""}
               <div>
                 <div class="modal-title">${esc(folder.title)}</div>
-                ${isDir ? `<div class="modal-subpath">${esc(state.currentSubPath || folder.path || "")}</div>` : ""}
+                ${state.currentSubPath ? `<div class="modal-subpath">${esc(state.currentSubPath)}</div>` : folder.kind === "all-apps" ? `<div class="modal-subpath">${esc(t(locale, "allAppsSub"))}</div>` : ""}
               </div>
             </div>
             <div class="modal-actions">
-              ${isDir
+              ${isDir || state.currentSubPath
                 ? `<button type="button" class="modal-pill-btn" data-act="open-in-explorer">${esc(t(locale, "desktopOpenInExplorer"))}</button>`
-                : `<button type="button" class="modal-pill-btn" data-act="open-app-picker">+ ${esc(t(locale, "desktopAddApp"))}</button>`}
-              <button type="button" class="modal-pill-btn modal-pill-danger" data-act="delete-folder">${esc(t(locale, "desktopDeleteFolder"))}</button>
+                : isEditableAppGroup
+                  ? `<button type="button" class="modal-pill-btn" data-act="open-app-picker">+ ${esc(t(locale, "desktopAddApp"))}</button>`
+                  : ""}
               <button type="button" class="modal-pill-btn" data-act="close-modals">×</button>
             </div>
           </div>
@@ -435,10 +612,10 @@ export async function bootDesktopCanvas() {
           if (nextSig !== state.lastFoldersSig) {
             state.lastFoldersSig = nextSig;
             refreshAllPreviews().then(() => {
-              if (!state.openFolderId) render();
+              if (!state.openFolderId && !state.eventModalOpen) render();
             });
-          } else {
-            if (!state.openFolderId) render();
+          } else if (!state.openFolderId && !state.eventModalOpen) {
+            render();
           }
         }
       }
@@ -466,6 +643,21 @@ export async function bootDesktopCanvas() {
       if (f.kind === "directory" && f.path) {
         const list = await sendHost("desktop.listFolder", { path: f.path, limit: 48 });
         if (Array.isArray(list)) state.folderPreviews[f.id] = list;
+      } else if (f.kind === "smart-folders" || f.kind === "smart-word" || f.kind === "smart-pdf") {
+        const subKind = f.kind.replace("smart-", "");
+        const list = await sendHost("desktop.listSmartCollection", { kind: subKind, limit: 80 });
+        if (Array.isArray(list)) state.folderPreviews[f.id] = list;
+      } else if (f.kind === "all-apps") {
+        const apps = await sendHost("desktop.discoverApps", {});
+        if (Array.isArray(apps)) {
+          state.installedApps = apps;
+          state.folderPreviews[f.id] = apps.map((a) => ({
+            name: a.name,
+            fullPath: a.targetPath,
+            isDirectory: false,
+            iconDataUri: a.iconDataUri || "",
+          }));
+        }
       }
     }
   }
@@ -475,6 +667,29 @@ export async function bootDesktopCanvas() {
     const list = await sendHost("desktop.listFolder", { path: pathStr, limit: 200 });
     state.openEntries = Array.isArray(list) ? list : [];
     render();
+  }
+
+  async function loadFolderRootEntries(folder) {
+    state.currentSubPath = folder.kind === "directory" ? folder.path : null;
+    if (folder.kind === "directory" && folder.path) {
+      const list = await sendHost("desktop.listFolder", { path: folder.path, limit: 200 });
+      state.openEntries = Array.isArray(list) ? list : [];
+    } else if (folder.kind === "smart-folders" || folder.kind === "smart-word" || folder.kind === "smart-pdf") {
+      const subKind = folder.kind.replace("smart-", "");
+      const list = await sendHost("desktop.listSmartCollection", { kind: subKind, limit: 200 });
+      state.openEntries = Array.isArray(list) ? list : [];
+      state.folderPreviews[folder.id] = state.openEntries;
+    } else if (folder.kind === "all-apps") {
+      const apps = await sendHost("desktop.discoverApps", {});
+      state.installedApps = Array.isArray(apps) ? apps : [];
+      state.openEntries = state.installedApps.map((a) => ({
+        name: a.name,
+        fullPath: a.targetPath,
+        isDirectory: false,
+        iconDataUri: a.iconDataUri || "",
+      }));
+      state.folderPreviews[folder.id] = state.openEntries;
+    }
   }
 
   function saveDesktopSection(patch) {
@@ -492,12 +707,11 @@ export async function bootDesktopCanvas() {
     saveDesktopSection({ layout: nextLayout });
   }
 
-  // Smooth free drag-to-move and corner resize for every widget
   let activeInteraction = null;
 
   rootEl.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0 || state.openFolderId) return;
-    if (ev.target.closest(".cal-btn")) return;
+    if (ev.button !== 0 || state.openFolderId || state.eventModalOpen) return;
+    if (ev.target.closest(".cal-btn, .cal-cell, .cal-event-del, .fav-app-tile")) return;
 
     const widgetEl = ev.target.closest(".desktop-widget");
     if (!widgetEl) return;
@@ -529,7 +743,7 @@ export async function bootDesktopCanvas() {
     try {
       widgetEl.setPointerCapture(ev.pointerId);
     } catch {
-      // Ignore synthetic pointer events without capture.
+      // Ignore.
     }
     if (isResize) {
       ev.preventDefault();
@@ -602,26 +816,76 @@ export async function bootDesktopCanvas() {
       state.calYear = now.getFullYear();
       state.calMonth = now.getMonth();
       render();
+    } else if (act === "open-event-modal" || act === "pick-cal-date") {
+      state.eventDraftDate =
+        act === "pick-cal-date" && actEl.dataset.date
+          ? actEl.dataset.date
+          : formatIsoDate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
+      state.eventDraftTitle = "";
+      state.eventModalOpen = true;
+      state.openFolderId = null;
+      syncModalFocus();
+      render();
+      document.getElementById("event-title-input")?.focus();
+    } else if (act === "pick-event-tag") {
+      state.eventDraftIcon = actEl.dataset.icon || "⭐";
+      state.eventDraftColor = actEl.dataset.color || "#FB7185";
+      render();
+    } else if (act === "save-event") {
+      const title = (document.getElementById("event-title-input")?.value || state.eventDraftTitle).trim();
+      const date = document.getElementById("event-date-input")?.value || state.eventDraftDate;
+      const repeatYearly = Boolean(document.getElementById("event-repeat-input")?.checked);
+      if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      const nextDays = [
+        ...(state.config?.desktop?.importantDays || []),
+        {
+          id: `ev-${Date.now()}`,
+          title: title.slice(0, 40),
+          date,
+          icon: state.eventDraftIcon,
+          color: state.eventDraftColor,
+          repeatYearly,
+        },
+      ];
+      state.eventModalOpen = false;
+      syncModalFocus();
+      saveDesktopSection({ importantDays: nextDays });
+      render();
+    } else if (act === "delete-event") {
+      ev.stopPropagation();
+      const id = actEl.dataset.evId;
+      const nextDays = (state.config?.desktop?.importantDays || []).filter((e) => e.id !== id);
+      saveDesktopSection({ importantDays: nextDays });
+      render();
+    } else if (act === "launch-fav-app") {
+      ev.stopPropagation();
+      const targetPath = actEl.dataset.path;
+      if (targetPath) sendHost("desktop.openPath", { path: targetPath });
     } else if (act === "open-folder") {
+      ev.stopPropagation();
       const f = (state.config?.desktop?.folders || []).find((x) => x.id === actEl.dataset.id);
       if (!f) return;
       state.openFolderId = f.id;
       state.searchQuery = "";
       state.appPickerOpen = false;
-      if (f.kind === "directory" && f.path) {
-        await openDirectoryPath(f.path);
-      } else {
-        render();
-      }
+      syncModalFocus();
+      await loadFolderRootEntries(f);
+      render();
     } else if (act === "enter-subdir") {
       state.searchQuery = "";
       await openDirectoryPath(actEl.dataset.path);
     } else if (act === "dir-up") {
       const folder = (state.config?.desktop?.folders || []).find((x) => x.id === state.openFolderId);
-      if (!folder || !state.currentSubPath) return;
+      if (!folder) return;
+      state.searchQuery = "";
+      if (folder.kind !== "directory") {
+        await loadFolderRootEntries(folder);
+        render();
+        return;
+      }
+      if (!state.currentSubPath) return;
       const parent = state.currentSubPath.replace(/[\\/][^\\/]+[\\/]?$/, "");
       const target = parent && parent.length >= folder.path.length ? parent : folder.path;
-      state.searchQuery = "";
       await openDirectoryPath(target);
     } else if (act === "open-entry") {
       sendHost("desktop.openPath", { path: actEl.dataset.path });
@@ -664,20 +928,29 @@ export async function bootDesktopCanvas() {
       });
       saveDesktopSection({ folders });
       render();
-    } else if (act === "delete-folder") {
-      const folders = (state.config?.desktop?.folders || []).filter((f) => f.id !== state.openFolderId);
-      state.openFolderId = null;
-      saveDesktopSection({ folders });
-      render();
     } else if (act === "close-modals") {
       state.openFolderId = null;
+      state.eventModalOpen = false;
       state.appPickerOpen = false;
       state.searchQuery = "";
+      syncModalFocus();
       render();
     }
   });
 
   rootEl.addEventListener("input", (ev) => {
+    if (ev.target?.id === "event-title-input") {
+      state.eventDraftTitle = ev.target.value || "";
+      return;
+    }
+    if (ev.target?.id === "event-date-input") {
+      state.eventDraftDate = ev.target.value || state.eventDraftDate;
+      return;
+    }
+    if (ev.target?.id === "event-repeat-input") {
+      state.eventDraftRepeat = Boolean(ev.target.checked);
+      return;
+    }
     if (ev.target?.id === "folder-search-input") {
       state.searchQuery = ev.target.value || "";
       const gridEl = document.getElementById("modal-items-grid");
@@ -693,15 +966,17 @@ export async function bootDesktopCanvas() {
   });
 
   window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && state.openFolderId) {
+    if (ev.key === "Escape" && (state.openFolderId || state.eventModalOpen)) {
       state.openFolderId = null;
+      state.eventModalOpen = false;
       state.appPickerOpen = false;
+      syncModalFocus();
       render();
     }
   });
 
   window.addEventListener("resize", () => {
-    if (!state.openFolderId) render();
+    if (!state.openFolderId && !state.eventModalOpen) render();
   });
 
   setInterval(() => {

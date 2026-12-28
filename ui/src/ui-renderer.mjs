@@ -79,10 +79,14 @@ export function buildIdleMarkup(snapshot, options = {}) {
         ? "#E60026"
         : "#38BDF8";
   const dotActive = unreadCount > 0 || (mediaPlaying && !dnd);
-  const showTrack = idleLength >= 1.32 && mediaPlaying && !dnd && Boolean(snapshot.activeMedia?.title);
+  const showTrack = mediaPlaying && !dnd && Boolean(snapshot.activeMedia?.title);
+
+  const eqBars = showTrack
+    ? `<span class="island-eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>`
+    : "";
 
   const trackPiece = showTrack
-    ? `<span class="island-idle-sep" aria-hidden="true">·</span><span class="island-idle-track">${escapeHtml(snapshot.activeMedia.title)}</span>`
+    ? `<span class="island-idle-sep" aria-hidden="true">·</span>${eqBars}<span class="island-idle-track">${escapeHtml(snapshot.activeMedia.title)}</span>`
     : "";
 
   const statusBadge =
@@ -93,32 +97,56 @@ export function buildIdleMarkup(snapshot, options = {}) {
         : "";
 
   return `
-    <button
-      type="button"
+    <div
       class="island-shell island-idle-btn"
-      data-action="toggle-drawer"
+      role="group"
       aria-label="${escapeHtml(t(locale, "openPanelAria"))}"
-      aria-expanded="false"
       style="--island-scale: ${scale}; --island-idle-length: ${idleLength};"
     >
-      <span class="island-idle-left">
-        <span class="island-idle-time" data-clock="time">${timeText}</span>
-        ${trackPiece}
-      </span>
-      <span class="island-idle-center" aria-hidden="true">
-        <span
-          class="island-lens-dot"
-          data-active="${dotActive ? "true" : "false"}"
-          data-playing="${unreadCount === 0 && mediaPlaying && !dnd ? "true" : "false"}"
-          style="--dot-color: ${dotColor}"
-        ></span>
-      </span>
+      <button
+        type="button"
+        class="island-idle-main-hit"
+        data-action="toggle-drawer"
+        aria-label="${escapeHtml(t(locale, "openPanelAria"))}"
+        aria-expanded="false"
+      >
+        <span class="island-idle-left">
+          <span class="island-idle-time" data-clock="time">${timeText}</span>
+          ${trackPiece}
+        </span>
+        <span class="island-idle-center" aria-hidden="true">
+          <span
+            class="island-lens-dot"
+            data-active="${dotActive ? "true" : "false"}"
+            data-playing="${unreadCount === 0 && mediaPlaying && !dnd ? "true" : "false"}"
+            style="--dot-color: ${dotColor}"
+          ></span>
+        </span>
+      </button>
       <span class="island-idle-right">
         ${statusBadge}
-        <span class="island-conn-glyph" data-indicator="wifi" data-on="${conn.wifiOn ? "true" : "false"}" aria-hidden="true">${WIFI_SVG}</span>
-        <span class="island-conn-glyph" data-indicator="bluetooth" data-on="${conn.bluetoothOn ? "true" : "false"}" aria-hidden="true">${BLUETOOTH_SVG}</span>
+        <button
+          type="button"
+          class="island-conn-btn"
+          data-action="toggle-wifi"
+          data-ctx-action="open-wifi-settings"
+          data-indicator="wifi"
+          data-on="${conn.wifiOn ? "true" : "false"}"
+          title="${escapeHtml(t(locale, "wifiQuickTip"))}"
+          aria-label="Wi-Fi"
+        >${WIFI_SVG}</button>
+        <button
+          type="button"
+          class="island-conn-btn"
+          data-action="toggle-bluetooth"
+          data-ctx-action="open-bt-settings"
+          data-indicator="bluetooth"
+          data-on="${conn.bluetoothOn ? "true" : "false"}"
+          title="${escapeHtml(t(locale, "btQuickTip"))}"
+          aria-label="Bluetooth"
+        >${BLUETOOTH_SVG}</button>
       </span>
-    </button>
+    </div>
   `;
 }
 
@@ -314,6 +342,33 @@ function buildPrimaryNotifRowsMarkup(snapshot) {
   `;
 }
 
+function buildConnStripMarkup(conn, locale) {
+  const wifiOn = conn?.wifiOn !== false;
+  const btOn = Boolean(conn?.bluetoothOn);
+  return `
+    <div class="island-conn-pill" data-on="${wifiOn ? "true" : "false"}">
+      <button type="button" class="island-conn-main" data-action="toggle-wifi">
+        <span class="island-conn-pill-ico">${WIFI_SVG}</span>
+        <span class="island-conn-pill-txt">
+          <strong>Wi-Fi</strong>
+          <small>${escapeHtml(wifiOn ? t(locale, "connOn") : t(locale, "connOff"))}</small>
+        </span>
+      </button>
+      <button type="button" class="island-conn-more" data-action="open-wifi-settings" title="${escapeHtml(t(locale, "openSysWifi"))}">›</button>
+    </div>
+    <div class="island-conn-pill" data-on="${btOn ? "true" : "false"}">
+      <button type="button" class="island-conn-main" data-action="toggle-bluetooth">
+        <span class="island-conn-pill-ico">${BLUETOOTH_SVG}</span>
+        <span class="island-conn-pill-txt">
+          <strong>${escapeHtml(t(locale, "btLabel"))}</strong>
+          <small>${escapeHtml(btOn ? t(locale, "connOn") : t(locale, "connOff"))}</small>
+        </span>
+      </button>
+      <button type="button" class="island-conn-more" data-action="open-bt-settings" title="${escapeHtml(t(locale, "openSysBt"))}">›</button>
+    </div>
+  `;
+}
+
 export function buildDrawerMarkup(snapshot, options = {}) {
   const locale = snapshot.locale || "en-US";
   const now = options.now ?? Date.now();
@@ -382,6 +437,10 @@ export function buildDrawerMarkup(snapshot, options = {}) {
           >${CLOSE_SVG}</button>
         </div>
       </header>
+
+      <div id="island-conn-slot" class="island-conn-strip">
+        ${buildConnStripMarkup(snapshot.connectivity, locale)}
+      </div>
 
       <div id="island-panel-apps" class="island-tab-panel" data-tab-panel="apps" role="tabpanel" aria-labelledby="island-tab-apps"${activeTab !== "apps" ? " hidden" : ""}>
         <div id="island-media-slot">${buildMediaStripMarkup(snapshot.activeMedia, locale)}</div>
@@ -462,6 +521,18 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
       if (lastSnapshot?.activeMessage) handlers.onActivateMessage?.(lastSnapshot.activeMessage);
     } else if (action === "open-settings-app") {
       handlers.onOpenSettingsApp?.();
+    } else if (action === "toggle-wifi") {
+      event.stopPropagation();
+      handlers.onToggleWifi?.();
+    } else if (action === "toggle-bluetooth") {
+      event.stopPropagation();
+      handlers.onToggleBluetooth?.();
+    } else if (action === "open-wifi-settings") {
+      event.stopPropagation();
+      handlers.onOpenConnSettings?.("wifi");
+    } else if (action === "open-bt-settings") {
+      event.stopPropagation();
+      handlers.onOpenConnSettings?.("bluetooth");
     } else if (action === "select-tab") {
       handlers.onSelectTab?.(target.dataset.tab);
     } else if (action === "toggle-dnd") {
@@ -488,6 +559,17 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
     } else if (action === "activate-recent") {
       const msg = lastSnapshot?.recentMessages?.[Number(target.dataset.index)];
       if (msg) handlers.onActivateMessage?.(msg);
+    }
+  });
+
+  rootEl.addEventListener("contextmenu", (event) => {
+    const target = event.target?.closest?.("[data-ctx-action]");
+    if (!target) return;
+    event.preventDefault();
+    if (target.dataset.ctxAction === "open-wifi-settings") {
+      handlers.onOpenConnSettings?.("wifi");
+    } else if (target.dataset.ctxAction === "open-bt-settings") {
+      handlers.onOpenConnSettings?.("bluetooth");
     }
   });
 
@@ -566,6 +648,7 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
       if (el) el.innerHTML = html;
     };
 
+    patchSlot("conn", "#island-conn-slot", buildConnStripMarkup(snapshot.connectivity, locale));
     patchSlot("media", "#island-media-slot", buildMediaStripMarkup(snapshot.activeMedia, locale));
     patchSlot("apps", "#island-apps-list", buildCuratedAppsMarkup(running.curated, locale));
     patchSlot(

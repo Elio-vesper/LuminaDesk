@@ -37,72 +37,29 @@ public sealed class ConfigStore
         }
     }
 
-    public JsonObject LoadOrCreateDefault(string osLocale, Func<List<JsonObject>>? defaultPinnedDockFactory = null)
+    public JsonObject LoadOrCreateDefault(
+        string osLocale,
+        Func<List<JsonObject>>? defaultPinnedDockFactory = null,
+        Func<List<JsonObject>>? favoriteAppsFactory = null)
     {
         var existing = LoadOrNull() as JsonObject;
         if (existing is not null)
         {
-            EnsureDesktopDefaults(existing, osLocale);
+            EnsureDesktopDefaults(existing, osLocale, favoriteAppsFactory);
             return existing;
         }
 
         var isZh = Localization.ResolveLocale("auto", osLocale) == "zh-CN";
-        var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-        var docsDir = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        var downloadsDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            "Downloads");
+        var folders = BuildStarterDesktopModules(isZh, favoriteAppsFactory ?? defaultPinnedDockFactory);
 
-        var folders = new JsonArray();
-        if (!string.IsNullOrWhiteSpace(desktopDir) && Directory.Exists(desktopDir))
-        {
-            folders.Add(new JsonObject
-            {
-                ["id"] = "dir-desktop",
-                ["title"] = isZh ? "桌面文件" : "Desktop",
-                ["kind"] = "directory",
-                ["path"] = desktopDir,
-            });
-        }
-        if (!string.IsNullOrWhiteSpace(docsDir) && Directory.Exists(docsDir))
-        {
-            folders.Add(new JsonObject
-            {
-                ["id"] = "dir-documents",
-                ["title"] = isZh ? "我的文档" : "Documents",
-                ["kind"] = "directory",
-                ["path"] = docsDir,
-            });
-        }
-        if (Directory.Exists(downloadsDir))
-        {
-            folders.Add(new JsonObject
-            {
-                ["id"] = "dir-downloads",
-                ["title"] = isZh ? "下载内容" : "Downloads",
-                ["kind"] = "directory",
-                ["path"] = downloadsDir,
-            });
-        }
-
-        var quickApps = new JsonArray();
         var pinnedDock = new JsonArray();
         if (defaultPinnedDockFactory is not null)
         {
             foreach (var app in defaultPinnedDockFactory())
             {
                 pinnedDock.Add(app.DeepClone());
-                if (quickApps.Count < 8) quickApps.Add(app.DeepClone());
             }
         }
-
-        folders.Add(new JsonObject
-        {
-            ["id"] = "apps-quick",
-            ["title"] = isZh ? "常用软件" : "Quick Apps",
-            ["kind"] = "apps",
-            ["apps"] = quickApps,
-        });
 
         var cfg = new JsonObject
         {
@@ -151,6 +108,7 @@ public sealed class ConfigStore
                 ["showCalendar"] = true,
                 ["transparentInk"] = "light",
                 ["layout"] = new JsonObject(),
+                ["importantDays"] = new JsonArray(),
                 ["folders"] = folders,
             },
             ["dock"] = new JsonObject
@@ -168,29 +126,79 @@ public sealed class ConfigStore
         return cfg;
     }
 
-    private static void EnsureDesktopDefaults(JsonObject root, string osLocale)
+    private static JsonArray BuildStarterDesktopModules(bool isZh, Func<List<JsonObject>>? favAppsFactory)
     {
+        var favApps = new JsonArray();
+        if (favAppsFactory is not null)
+        {
+            foreach (var app in favAppsFactory())
+            {
+                favApps.Add(app.DeepClone());
+            }
+        }
+
+        return new JsonArray
+        {
+            new JsonObject
+            {
+                ["id"] = "smart-folders",
+                ["title"] = isZh ? "文件夹汇总" : "Desktop Folders",
+                ["kind"] = "smart-folders",
+            },
+            new JsonObject
+            {
+                ["id"] = "smart-word",
+                ["title"] = isZh ? "Word 汇总" : "Word Docs",
+                ["kind"] = "smart-word",
+            },
+            new JsonObject
+            {
+                ["id"] = "smart-pdf",
+                ["title"] = isZh ? "PDF 汇总" : "PDF Docs",
+                ["kind"] = "smart-pdf",
+            },
+            new JsonObject
+            {
+                ["id"] = "fav-apps",
+                ["title"] = isZh ? "常用应用" : "Favorite Apps",
+                ["kind"] = "fav-apps",
+                ["apps"] = favApps,
+            },
+            new JsonObject
+            {
+                ["id"] = "all-apps",
+                ["title"] = isZh ? "应用汇总" : "All Apps",
+                ["kind"] = "all-apps",
+            },
+        };
+    }
+
+    private static void EnsureDesktopDefaults(
+        JsonObject root,
+        string osLocale,
+        Func<List<JsonObject>>? favAppsFactory = null)
+    {
+        var isZh = Localization.ResolveLocale("auto", osLocale) == "zh-CN";
         if (root["desktop"] is not JsonObject desk)
         {
-            desk = new JsonObject { ["showClock"] = true, ["showCalendar"] = true, ["folders"] = new JsonArray() };
+            desk = new JsonObject
+            {
+                ["showClock"] = true,
+                ["showCalendar"] = true,
+                ["transparentInk"] = "light",
+                ["layout"] = new JsonObject(),
+                ["importantDays"] = new JsonArray(),
+                ["folders"] = BuildStarterDesktopModules(isZh, favAppsFactory),
+            };
             root["desktop"] = desk;
+        }
+        if (desk["importantDays"] is not JsonArray)
+        {
+            desk["importantDays"] = new JsonArray();
         }
         if (desk["folders"] is not JsonArray arr || arr.Count == 0)
         {
-            var isZh = Localization.ResolveLocale("auto", osLocale) == "zh-CN";
-            var fresh = new JsonArray();
-            var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            if (!string.IsNullOrWhiteSpace(desktopDir) && Directory.Exists(desktopDir))
-            {
-                fresh.Add(new JsonObject
-                {
-                    ["id"] = "dir-desktop",
-                    ["title"] = isZh ? "桌面文件" : "Desktop",
-                    ["kind"] = "directory",
-                    ["path"] = desktopDir,
-                });
-            }
-            desk["folders"] = fresh;
+            desk["folders"] = BuildStarterDesktopModules(isZh, favAppsFactory);
         }
     }
 

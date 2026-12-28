@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   classifyFileKind,
   buildCalendarGrid,
+  computeUpcomingDays,
+  getEventsForDate,
   renderFileTypeSvg,
   sanitizeIconDataUri,
 } from "../src/desktop-core.mjs";
@@ -46,4 +48,20 @@ test("buildCalendarGrid returns 42 aligned calendar cells with accurate today hi
   assert.equal(todayCells.length, 1);
   assert.equal(todayCells[0].day, 27);
   assert.equal(todayCells[0].inMonth, true);
+});
+
+test("getEventsForDate and computeUpcomingDays handle annual anniversaries and exact important dates", () => {
+  const days = [
+    { id: "1", title: "Anniversary", date: "2024-01-01", repeatYearly: true, icon: "💖", color: "#FB7185" },
+    { id: "2", title: "Exam", date: "2026-12-30", repeatYearly: false, icon: "📚", color: "#38BDF8" },
+  ];
+  const matched = getEventsForDate(days, 2027, 0, 1);
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].title, "Anniversary");
+
+  const upcoming = computeUpcomingDays(days, new Date(2026, 11, 28));
+  assert.equal(upcoming[0].title, "Exam");
+  assert.equal(upcoming[0].diffDays, 2);
+  assert.equal(upcoming[1].title, "Anniversary");
+  assert.equal(upcoming[1].diffDays, 4);
 });

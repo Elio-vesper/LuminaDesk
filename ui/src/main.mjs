@@ -63,6 +63,17 @@ export async function bootLuminaIsland() {
       store.closeDrawer();
       bridge.openSettingsApp("island");
     },
+    onToggleWifi: async () => {
+      const next = await bridge.toggleWifi();
+      if (next) store.setConnectivity(next);
+    },
+    onToggleBluetooth: async () => {
+      const next = await bridge.toggleBluetooth();
+      if (next) store.setConnectivity(next);
+    },
+    onOpenConnSettings: (target) => {
+      bridge.openConnectivitySettings(target);
+    },
     onSelectTab: (tab) => store.setActiveTab(tab),
     onToggleDnd: () => store.toggleDnd(),
     onToggleFullscreenPopout: () => store.toggleFullscreenPopout(),

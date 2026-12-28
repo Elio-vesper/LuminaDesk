@@ -146,4 +146,16 @@ public class BackdropAndHubTests
         Assert.False(FullscreenMonitorService.IsBorderlessFullscreenRect(coversPrimary: true, hasStandardCaption: true, isMaximized: false));
         Assert.True(FullscreenMonitorService.IsBorderlessFullscreenRect(coversPrimary: true, hasStandardCaption: false, isMaximized: false));
     }
+
+    [Fact]
+    public void MediaSessionService_ParsesCloudMusicWindowTitlesAndIgnoresIdlePlaceholders()
+    {
+        var (title, artist) = MediaSessionService.ParseWindowTrackTitle("BUBBLE-cho. - SUGINAMI JUNIOR CHORUS");
+        Assert.Equal("BUBBLE-cho.", title);
+        Assert.Equal("SUGINAMI JUNIOR CHORUS", artist);
+
+        var (emptyTitle, emptyArtist) = MediaSessionService.ParseWindowTrackTitle("网易云音乐");
+        Assert.Equal("", emptyTitle);
+        Assert.Equal("", emptyArtist);
+    }
 }

@@ -40,13 +40,14 @@ export const DEFAULT_CONFIG = Object.freeze({
     hideNativeDesktopIcons: true,
     hideNativeTaskbar: false,
   }),
-  desktop: Object.freeze({
-    showClock: true,
-    showCalendar: true,
-    transparentInk: "light",
-    layout: Object.freeze({}),
-    folders: Object.freeze([]),
-  }),
+    desktop: Object.freeze({
+      showClock: true,
+      showCalendar: true,
+      transparentInk: "light",
+      layout: Object.freeze({}),
+      importantDays: Object.freeze([]),
+      folders: Object.freeze([]),
+    }),
   dock: Object.freeze({
     pinnedApps: Object.freeze([]),
   }),
@@ -184,6 +185,9 @@ export function normalizeConfig(raw) {
       showCalendar: typeof rawDesk.showCalendar === "boolean" ? rawDesk.showCalendar : true,
       transparentInk: rawDesk.transparentInk === "dark" ? "dark" : "light",
       layout: rawDesk.layout && typeof rawDesk.layout === "object" ? { ...rawDesk.layout } : {},
+      importantDays: Array.isArray(rawDesk.importantDays)
+        ? rawDesk.importantDays.filter((d) => d && d.id && d.date && d.title)
+        : [],
       folders: Array.isArray(rawDesk.folders) ? rawDesk.folders.filter((f) => f && f.id) : [],
     },
     dock: {

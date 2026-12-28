@@ -1,7 +1,9 @@
 export const WIDGET_CONSTRAINTS = Object.freeze({
-  clock: Object.freeze({ minW: 180, minH: 96, maxW: 640, maxH: 320, defW: 292, defH: 132 }),
-  calendar: Object.freeze({ minW: 240, minH: 230, maxW: 520, maxH: 480, defW: 292, defH: 292 }),
-  folder: Object.freeze({ minW: 132, minH: 156, maxW: 420, maxH: 450, defW: 178, defH: 212 }),
+  clock: Object.freeze({ minW: 220, minH: 112, maxW: 720, maxH: 340, defW: 420, defH: 176 }),
+  calendar: Object.freeze({ minW: 260, minH: 270, maxW: 520, maxH: 560, defW: 306, defH: 382 }),
+  folder: Object.freeze({ minW: 132, minH: 146, maxW: 420, maxH: 450, defW: 158, defH: 174 }),
+  favapps: Object.freeze({ minW: 210, minH: 160, maxW: 460, maxH: 380, defW: 278, defH: 226 }),
+  allapps: Object.freeze({ minW: 144, minH: 148, maxW: 360, maxH: 360, defW: 178, defH: 174 }),
 });
 
 const PAD_X = 12;
@@ -31,34 +33,62 @@ export function clampWidgetRect(rect, kind, viewportW = 1600, viewportH = 900) {
   return { x, y, w, h };
 }
 
-export function getDefaultWidgetRect(kind, index = 0, viewportW = 1600, viewportH = 900) {
+export function getDefaultWidgetRect(kind, index = 0, viewportW = 1600, viewportH = 900, widgetId = "") {
+  const vw = Math.max(400, Number(viewportW) || 1600);
+  const vh = Math.max(320, Number(viewportH) || 900);
   const b = getBounds(kind);
+
+  // Center: 3D Dimensional Clock
   if (kind === "clock") {
-    return clampWidgetRect({ x: 44, y: 64, w: b.defW, h: b.defH }, "clock", viewportW, viewportH);
+    return clampWidgetRect(
+      { x: Math.round((vw - b.defW) / 2), y: Math.round((vh - b.defH) / 2) - 24, w: b.defW, h: b.defH },
+      "clock",
+      vw,
+      vh,
+    );
   }
+
+  // Top-Left: Anniversary & Important Days Calendar
   if (kind === "calendar") {
-    return clampWidgetRect({ x: 44, y: 214, w: b.defW, h: b.defH }, "calendar", viewportW, viewportH);
+    return clampWidgetRect({ x: 32, y: 56, w: b.defW, h: b.defH }, "calendar", vw, vh);
   }
 
-  const startX = 368;
-  const startY = 64;
-  const colStep = 200;
-  const rowStep = 232;
-  const availW = Math.max(colStep, (Number(viewportW) || 1600) - startX - 32);
-  const cols = Math.max(1, Math.floor(availW / colStep));
-  const idx = Math.max(0, Number(index) || 0);
-  const col = idx % cols;
-  const row = Math.floor(idx / cols);
+  // Top-Right: Favorite Quick Apps (Antigravity, ChatGPT, QQ, WeChat, Steam, Bilibili)
+  if (kind === "favapps" || widgetId === "folder:fav-apps") {
+    const fb = WIDGET_CONSTRAINTS.favapps;
+    return clampWidgetRect({ x: vw - fb.defW - 32, y: 56, w: fb.defW, h: fb.defH }, "favapps", vw, vh);
+  }
 
+  // Bottom-Right: All Apps Launchpad Hub
+  if (kind === "allapps" || widgetId === "folder:all-apps") {
+    const ab = WIDGET_CONSTRAINTS.allapps;
+    return clampWidgetRect(
+      { x: vw - ab.defW - 32, y: vh - ab.defH - 36, w: ab.defW, h: ab.defH },
+      "allapps",
+      vw,
+      vh,
+    );
+  }
+
+  // Bottom-Left: 3 Compact Smart Modules (Folders, Word, PDF) + any extra user folders
+  const bottomY = vh - b.defH - 36;
+  const stepX = b.defW + 16;
+  const idx = Math.max(0, Number(index) || 0);
+  if (idx < 3) {
+    return clampWidgetRect({ x: 32 + idx * stepX, y: bottomY, w: b.defW, h: b.defH }, "folder", vw, vh);
+  }
+
+  // Extra custom folders neatly stack right above the bottom-left row
+  const extraIdx = idx - 3;
   return clampWidgetRect(
-    { x: startX + col * colStep, y: startY + row * rowStep, w: b.defW, h: b.defH },
+    { x: 32 + (extraIdx % 3) * stepX, y: Math.max(56, bottomY - (b.defH + 18) * (Math.floor(extraIdx / 3) + 1)), w: b.defW, h: b.defH },
     "folder",
-    viewportW,
-    viewportH,
+    vw,
+    vh,
   );
 }
 
-export function resolveWidgetRect(kind, savedRect, index = 0, viewportW = 1600, viewportH = 900) {
+export function resolveWidgetRect(kind, savedRect, index = 0, viewportW = 1600, viewportH = 900, widgetId = "") {
   if (
     savedRect &&
     typeof savedRect === "object" &&
@@ -67,7 +97,7 @@ export function resolveWidgetRect(kind, savedRect, index = 0, viewportW = 1600, 
   ) {
     return clampWidgetRect(savedRect, kind, viewportW, viewportH);
   }
-  return getDefaultWidgetRect(kind, index, viewportW, viewportH);
+  return getDefaultWidgetRect(kind, index, viewportW, viewportH, widgetId);
 }
 
 export function applyDragDelta(startRect, dx, dy, kind, viewportW = 1600, viewportH = 900) {

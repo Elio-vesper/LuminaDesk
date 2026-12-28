@@ -130,5 +130,17 @@ export function createHostBridge() {
     openSettingsApp(section = "island") {
       return request("host.openSettings", { section }).catch(() => false);
     },
+
+    toggleWifi() {
+      return request("connectivity.toggleWifi", {}).catch(() => null);
+    },
+
+    toggleBluetooth() {
+      return request("connectivity.toggleBluetooth", {}).catch(() => null);
+    },
+
+    openConnectivitySettings(target) {
+      return request("connectivity.openSettings", { target }).catch(() => false);
+    },
   };
 }

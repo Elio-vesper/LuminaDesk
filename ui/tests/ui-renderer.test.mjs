@@ -48,7 +48,7 @@ test("idle markup shows playing track title when idleLength >= 1.32 and applies 
   assert.match(html, /--island-idle-length:\s*1\.5/);
 });
 
-test("idle capsule renders symmetric left clock, center lens dot, and right Wi-Fi + Bluetooth indicators", () => {
+test("idle capsule renders interactive Wi-Fi and Bluetooth toggle buttons alongside clock and center dot", () => {
   const fixedNow = new Date(2026, 11, 27, 20, 8, 0).getTime();
   const idleHtml = buildIdleMarkup(
     makeSnapshot({
@@ -60,19 +60,23 @@ test("idle capsule renders symmetric left clock, center lens dot, and right Wi-F
   assert.match(idleHtml, /data-clock="time"/);
   assert.match(idleHtml, />20:08</);
   assert.match(idleHtml, /island-lens-dot/);
+  assert.match(idleHtml, /data-action="toggle-wifi"/);
+  assert.match(idleHtml, /data-action="toggle-bluetooth"/);
   assert.match(idleHtml, /data-indicator="wifi"[^>]*data-on="true"/);
   assert.match(idleHtml, /data-indicator="bluetooth"[^>]*data-on="false"/);
-  // Ensure ordering: clock -> center dot -> wifi/bluetooth
   assert.ok(idleHtml.indexOf('data-clock="time"') < idleHtml.indexOf("island-lens-dot"));
   assert.ok(idleHtml.indexOf("island-lens-dot") < idleHtml.indexOf('data-indicator="wifi"'));
 });
 
-test("drawer header displays live clock and opens standalone Settings app instead of inline settings", () => {
+test("drawer header displays live clock, interactive Wi-Fi/BT strip, and standalone Settings app trigger", () => {
   const fixedNow = new Date(2026, 11, 27, 20, 8, 0).getTime();
   const drawerHtml = buildDrawerMarkup(makeSnapshot({ settingsOpen: false }), { now: fixedNow });
   assert.match(drawerHtml, /data-clock="time"/);
   assert.match(drawerHtml, />20:08</);
   assert.match(drawerHtml, /data-action="open-settings-app"/);
+  assert.match(drawerHtml, /id="island-conn-slot"/);
+  assert.match(drawerHtml, /data-action="toggle-wifi"/);
+  assert.match(drawerHtml, /data-action="toggle-bluetooth"/);
   assert.match(drawerHtml, /aria-controls="island-panel-apps"/);
   assert.doesNotMatch(drawerHtml, /data-settings-view=/);
 });

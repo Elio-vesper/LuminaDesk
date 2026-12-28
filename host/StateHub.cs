@@ -52,7 +52,10 @@ public sealed class StateHub : ApplicationContext
         _configStore = new ConfigStore();
         _desktopFolderService = new DesktopFolderService();
         _shellVisibility = new ShellVisibilityService();
-        _config = _configStore.LoadOrCreateDefault(_osLocale, () => _desktopFolderService.BuildDefaultSeedApps());
+        _config = _configStore.LoadOrCreateDefault(
+            _osLocale,
+            () => _desktopFolderService.BuildDefaultSeedApps(),
+            () => _desktopFolderService.BuildFavoriteAppsSeed());
 
         _islandForm = new IslandForm();
         _desktopForm = new DesktopCanvasForm();
@@ -317,6 +320,23 @@ public sealed class StateHub : ApplicationContext
                 return true;
             }
 
+            case "connectivity.toggleWifi":
+            {
+                return await _connectivityService.ToggleWifiAsync();
+            }
+
+            case "connectivity.toggleBluetooth":
+            {
+                return await _connectivityService.ToggleBluetoothAsync();
+            }
+
+            case "connectivity.openSettings":
+            {
+                var target = payload["target"]?.GetValue<string>() ?? "wifi";
+                ConnectivityStatusService.OpenWindowsConnectivitySettings(target);
+                return true;
+            }
+
             case "startup.set":
             {
                 bool enabled = payload["enabled"]?.GetValue<bool>() ?? false;
@@ -342,6 +362,20 @@ public sealed class StateHub : ApplicationContext
                 var path = payload["path"]?.GetValue<string>();
                 var limit = payload["limit"]?.GetValue<int>() ?? 120;
                 return _desktopFolderService.ListFolder(path, limit);
+            }
+
+            case "desktop.listSmartCollection":
+            {
+                var kind = payload["kind"]?.GetValue<string>() ?? "folders";
+                var limit = payload["limit"]?.GetValue<int>() ?? 160;
+                return await Task.Run(() => _desktopFolderService.ListSmartDesktopCollection(kind, limit));
+            }
+
+            case "desktop.setInputFocus":
+            {
+                bool active = ReadBool(payload, "active", false);
+                RunOnUi(() => _desktopForm.SetInputFocusMode(active));
+                return true;
             }
 
             case "desktop.openPath":
@@ -663,14 +697,37 @@ public sealed class StateHub : ApplicationContext
     {
         var map = new Dictionary<string, IReadOnlyList<DesktopEntryDto>>();
         if (_config["desktop"]?["folders"] is not JsonArray arr) return map;
+        IReadOnlyList<InstalledAppDto>? cachedInstalled = null;
+
         foreach (var node in arr)
         {
             var id = node?["id"]?.GetValue<string>();
             var kind = node?["kind"]?.GetValue<string>();
             var path = node?["path"]?.GetValue<string>();
-            if (!string.IsNullOrEmpty(id) && kind == "directory" && !string.IsNullOrEmpty(path))
+            if (string.IsNullOrEmpty(id)) continue;
+
+            if (kind == "directory" && !string.IsNullOrEmpty(path))
             {
                 map[id] = _desktopFolderService.ListFolder(path, 48);
+            }
+            else if (kind == "smart-folders")
+            {
+                map[id] = _desktopFolderService.ListSmartDesktopCollection("folders", 80);
+            }
+            else if (kind == "smart-word")
+            {
+                map[id] = _desktopFolderService.ListSmartDesktopCollection("word", 80);
+            }
+            else if (kind == "smart-pdf")
+            {
+                map[id] = _desktopFolderService.ListSmartDesktopCollection("pdf", 80);
+            }
+            else if (kind == "all-apps")
+            {
+                cachedInstalled ??= _desktopFolderService.DiscoverInstalledApps(120);
+                map[id] = cachedInstalled
+                    .Select(a => new DesktopEntryDto(a.Name, a.TargetPath, false, a.IconDataUri))
+                    .ToList();
             }
         }
         return map;
