@@ -397,6 +397,20 @@ public sealed class StateHub : ApplicationContext
                 return _desktopFolderService.OpenPath(payload["path"]?.GetValue<string>());
             }
 
+            case "desktop.createItem":
+            {
+                var targetDir = payload["targetDir"]?.GetValue<string>();
+                var kind = payload["kind"]?.GetValue<string>() ?? "folder";
+                var name = payload["name"]?.GetValue<string>();
+                bool openAfter = ReadBool(payload, "openAfter", false);
+                var result = _desktopFolderService.CreateDesktopItem(targetDir, kind, name);
+                if (result.Success && openAfter && !string.IsNullOrEmpty(result.FullPath))
+                {
+                    _desktopFolderService.OpenPath(result.FullPath);
+                }
+                return result;
+            }
+
             case "desktop.discoverApps":
             {
                 return await Task.Run(() => _desktopFolderService.DiscoverInstalledApps());

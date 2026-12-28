@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace LuminaDesk.Services;
@@ -13,6 +15,12 @@ public sealed record InstalledAppDto(
     string Name,
     string TargetPath,
     string IconDataUri);
+
+public sealed record DesktopCreateResult(
+    bool Success,
+    string FullPath,
+    string Name,
+    string Error);
 
 public sealed class DesktopFolderService
 {
@@ -472,5 +480,194 @@ public sealed class DesktopFolderService
         {
             return false;
         }
+    }
+
+    public DesktopCreateResult CreateDesktopItem(string? targetDir, string? kind, string? requestedName)
+    {
+        var baseDir = string.IsNullOrWhiteSpace(targetDir)
+            ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+            : targetDir.Trim();
+        if (string.IsNullOrWhiteSpace(baseDir) || !Directory.Exists(baseDir))
+        {
+            return new DesktopCreateResult(false, "", "", "Target directory does not exist.");
+        }
+
+        var k = (kind ?? "folder").Trim().ToLowerInvariant();
+        var (ext, defaultStem) = k switch
+        {
+            "docx" => (".docx", "新建 Word 文档"),
+            "txt" => (".txt", "新建文本文档"),
+            "xlsx" => (".xlsx", "新建 Excel 表格"),
+            "pptx" => (".pptx", "新建 PPT 演示"),
+            _ => ("", "新建文件夹"),
+        };
+
+        var sanitized = SanitizeNewItemName(requestedName);
+        if (string.IsNullOrWhiteSpace(sanitized)) sanitized = defaultStem;
+
+        string stem = sanitized;
+        if (!string.IsNullOrEmpty(ext))
+        {
+            if (stem.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
+            {
+                stem = stem[..^ext.Length].Trim();
+            }
+            if (string.IsNullOrWhiteSpace(stem)) stem = defaultStem;
+        }
+
+        string candidateName = string.IsNullOrEmpty(ext) ? stem : stem + ext;
+        string fullPath = Path.Combine(baseDir, candidateName);
+        int counter = 2;
+        while (File.Exists(fullPath) || Directory.Exists(fullPath))
+        {
+            candidateName = string.IsNullOrEmpty(ext)
+                ? $"{stem} ({counter})"
+                : $"{stem} ({counter}){ext}";
+            fullPath = Path.Combine(baseDir, candidateName);
+            counter++;
+            if (counter > 999) return new DesktopCreateResult(false, "", "", "Too many duplicate files.");
+        }
+
+        try
+        {
+            if (string.IsNullOrEmpty(ext))
+            {
+                Directory.CreateDirectory(fullPath);
+            }
+            else if (ext == ".txt")
+            {
+                File.WriteAllText(fullPath, "", new UTF8Encoding(false));
+            }
+            else if (ext == ".docx")
+            {
+                WriteMinimalDocx(fullPath);
+            }
+            else if (ext == ".xlsx")
+            {
+                WriteMinimalXlsx(fullPath);
+            }
+            else if (ext == ".pptx")
+            {
+                WriteMinimalPptx(fullPath);
+            }
+            return new DesktopCreateResult(true, fullPath, candidateName, "");
+        }
+        catch (Exception ex)
+        {
+            return new DesktopCreateResult(false, "", "", ex.Message);
+        }
+    }
+
+    private static string SanitizeNewItemName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder(raw.Length);
+        foreach (var ch in raw.Trim())
+        {
+            if (ch == '/' || ch == '\\' || Array.IndexOf(invalid, ch) >= 0) continue;
+            sb.Append(ch);
+        }
+        var cleaned = sb.ToString().Trim().TrimEnd('.');
+        return cleaned is "." or ".." ? "" : cleaned;
+    }
+
+    private static void WriteZipEntries(string path, params (string EntryName, string Content)[] entries)
+    {
+        using var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var zip = new ZipArchive(fs, ZipArchiveMode.Create);
+        var utf8NoBom = new UTF8Encoding(false);
+        foreach (var (name, content) in entries)
+        {
+            var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
+            using var writer = new StreamWriter(entry.Open(), utf8NoBom);
+            writer.Write(content);
+        }
+    }
+
+    private static void WriteMinimalDocx(string path)
+    {
+        WriteZipEntries(
+            path,
+            ("[Content_Types].xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
+                "</Types>"),
+            ("_rels/.rels",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
+                "</Relationships>"),
+            ("word/document.xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" +
+                "<w:body><w:p/><w:sectPr/></w:body></w:document>"));
+    }
+
+    private static void WriteMinimalXlsx(string path)
+    {
+        WriteZipEntries(
+            path,
+            ("[Content_Types].xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
+                "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+                "</Types>"),
+            ("_rels/.rels",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>" +
+                "</Relationships>"),
+            ("xl/workbook.xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
+                "<sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"),
+            ("xl/_rels/workbook.xml.rels",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+                "</Relationships>"),
+            ("xl/worksheets/sheet1.xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData/></worksheet>"));
+    }
+
+    private static void WriteMinimalPptx(string path)
+    {
+        WriteZipEntries(
+            path,
+            ("[Content_Types].xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                "<Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml\"/>" +
+                "<Override PartName=\"/ppt/slides/slide1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slide+xml\"/>" +
+                "</Types>"),
+            ("_rels/.rels",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"ppt/presentation.xml\"/>" +
+                "</Relationships>"),
+            ("ppt/presentation.xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<p:presentation xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
+                "<p:sldIdLst><p:sldId id=\"256\" r:id=\"rId1\"/></p:sldIdLst>" +
+                "<p:sldSz cx=\"9144000\" cy=\"5143500\"/><p:notesSz cx=\"6858000\" cy=\"9144000\"/></p:presentation>"),
+            ("ppt/_rels/presentation.xml.rels",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide\" Target=\"slides/slide1.xml\"/>" +
+                "</Relationships>"),
+            ("ppt/slides/slide1.xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
+                "<p:sld xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">" +
+                "<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>"));
     }
 }

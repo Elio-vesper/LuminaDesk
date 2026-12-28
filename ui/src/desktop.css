@@ -993,12 +993,12 @@ body {
 /* Zero-Clutter Right-Click Context Menu & Transient Status Toast */
 .desk-ctx-menu {
   position: fixed;
-  width: 224px;
+  width: 236px;
   padding: 6px;
   border-radius: 16px;
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(15, 23, 42, 0.94);
   border: 1px solid rgba(255, 255, 255, 0.20);
-  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(22px) saturate(160%);
   -webkit-backdrop-filter: blur(22px) saturate(160%);
   display: flex;
@@ -1006,6 +1006,14 @@ body {
   gap: 2px;
   z-index: 80;
   animation: modal-pop 150ms var(--desk-ease) both;
+}
+
+.desk-ctx-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(148, 163, 184, 0.90);
+  padding: 4px 10px 3px;
 }
 
 .desk-ctx-item {

@@ -148,6 +148,7 @@ export async function bootDesktopCanvas() {
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
     ctxMenu: null, // { x, y }
+    createModal: null, // { kind: "folder"|"docx"|"txt"|"xlsx"|"pptx", targetDir: string|null, draftName: string }
     toastText: "",
   };
 
@@ -218,7 +219,7 @@ export async function bootDesktopCanvas() {
   }
 
   function syncModalFocus() {
-    const needsKeyboard = Boolean(state.openFolderId || state.eventModalOpen);
+    const needsKeyboard = Boolean(state.openFolderId || state.eventModalOpen || state.createModal);
     sendHost("desktop.setInputFocus", { active: needsKeyboard });
   }
 
@@ -609,8 +610,51 @@ export async function bootDesktopCanvas() {
       .join("");
   }
 
+  function getCreateMeta(kind, locale) {
+    const map = {
+      folder: { titleKey: "desktopNewFolderItem", defZh: "新建文件夹", defEn: "New Folder" },
+      docx: { titleKey: "desktopNewWordItem", defZh: "新建 Word 文档", defEn: "New Document" },
+      txt: { titleKey: "desktopNewTextItem", defZh: "新建文本文档", defEn: "New Text File" },
+      xlsx: { titleKey: "desktopNewExcelItem", defZh: "新建 Excel 表格", defEn: "New Workbook" },
+      pptx: { titleKey: "desktopNewPptItem", defZh: "新建 PPT 演示", defEn: "New Presentation" },
+    };
+    const cfg = map[kind] || map.folder;
+    return {
+      title: t(locale, cfg.titleKey),
+      defaultName: locale === "zh-CN" ? cfg.defZh : cfg.defEn,
+    };
+  }
+
+  function renderCreateModalHtml(locale) {
+    if (!state.createModal) return "";
+    const meta = getCreateMeta(state.createModal.kind, locale);
+    return `
+      <div class="folder-backdrop" data-act="close-create-modal">
+        <div class="folder-modal event-sheet" data-stop="true">
+          <div class="modal-header">
+            <span class="modal-title">${esc(meta.title)}</span>
+            <button type="button" class="modal-pill-btn" data-act="close-create-modal">×</button>
+          </div>
+          <input
+            id="create-item-input"
+            type="text"
+            class="modal-search"
+            value="${esc(state.createModal.draftName)}"
+            placeholder="${esc(t(locale, "desktopNewNamePlaceholder"))}"
+          />
+          <div class="modal-actions" style="justify-content:flex-end">
+            <button type="button" class="modal-pill-btn" data-act="close-create-modal">${esc(t(locale, "cancelLabel"))}</button>
+            <button type="button" class="modal-pill-btn" data-act="confirm-create" data-open="false">${esc(t(locale, "desktopCreateBtn"))}</button>
+            <button type="button" class="modal-pill-btn modal-pill-primary" data-act="confirm-create" data-open="true">${esc(t(locale, "desktopCreateAndOpenBtn"))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderExpandedModalHtml() {
     const locale = getLocale();
+    if (state.createModal) return renderCreateModalHtml(locale);
     if (state.eventModalOpen) return renderEventModalHtml(locale);
     if (!state.openFolderId) return "";
     const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
@@ -652,6 +696,9 @@ export async function bootDesktopCanvas() {
               </div>
             </div>
             <div class="modal-actions">
+              ${isDir || state.currentSubPath || folder.kind === "smart-folders" || folder.kind === "smart-word"
+                ? `<button type="button" class="modal-pill-btn" data-act="folder-new-item" data-kind="${folder.kind === "smart-word" ? "docx" : "folder"}">+ ${esc(t(locale, folder.kind === "smart-word" ? "desktopNewWordItem" : "desktopNewFolderItem"))}</button>`
+                : ""}
               ${isDir || state.currentSubPath
                 ? `<button type="button" class="modal-pill-btn" data-act="open-in-explorer">${esc(t(locale, "desktopOpenInExplorer"))}</button>`
                 : isEditableAppGroup
@@ -674,13 +721,35 @@ export async function bootDesktopCanvas() {
     const locale = getLocale();
     const isLocked = Boolean(state.config?.desktop?.locked);
     const { w, h } = getViewport();
-    const menuW = 224;
-    const menuH = 132;
+    const menuW = 236;
+    const menuH = 342;
     const left = Math.max(12, Math.min(w - menuW - 12, state.ctxMenu.x));
     const top = Math.max(48, Math.min(h - menuH - 12, state.ctxMenu.y));
 
     return `
       <div class="desk-ctx-menu" data-stop="true" style="left:${left}px;top:${top}px;">
+        <div class="desk-ctx-label">${esc(t(locale, "desktopNewHeading"))}</div>
+        <button type="button" class="desk-ctx-item" data-act="ctx-new-item" data-kind="folder">
+          <span class="desk-ctx-ico">📁</span>
+          <span>${esc(t(locale, "desktopNewFolderItem"))}</span>
+        </button>
+        <button type="button" class="desk-ctx-item" data-act="ctx-new-item" data-kind="docx">
+          <span class="desk-ctx-ico">📝</span>
+          <span>${esc(t(locale, "desktopNewWordItem"))}</span>
+        </button>
+        <button type="button" class="desk-ctx-item" data-act="ctx-new-item" data-kind="txt">
+          <span class="desk-ctx-ico">📄</span>
+          <span>${esc(t(locale, "desktopNewTextItem"))}</span>
+        </button>
+        <button type="button" class="desk-ctx-item" data-act="ctx-new-item" data-kind="xlsx">
+          <span class="desk-ctx-ico">📊</span>
+          <span>${esc(t(locale, "desktopNewExcelItem"))}</span>
+        </button>
+        <button type="button" class="desk-ctx-item" data-act="ctx-new-item" data-kind="pptx">
+          <span class="desk-ctx-ico">🎞</span>
+          <span>${esc(t(locale, "desktopNewPptItem"))}</span>
+        </button>
+        <div class="desk-ctx-sep"></div>
         <button type="button" class="desk-ctx-item" data-act="ctx-toggle-lock">
           <span class="desk-ctx-ico">${isLocked ? "🔓" : "🔒"}</span>
           <span>${esc(t(locale, isLocked ? "desktopUnlockMenu" : "desktopLockMenu"))}</span>
@@ -845,7 +914,7 @@ export async function bootDesktopCanvas() {
       state.ctxMenu = null;
       render();
     }
-    if (ev.button !== 0 || state.openFolderId || state.eventModalOpen || state.config?.desktop?.locked) return;
+    if (ev.button !== 0 || state.openFolderId || state.eventModalOpen || state.createModal || state.config?.desktop?.locked) return;
     if (ev.target.closest(".cal-btn, .cal-cell, .cal-event-del, .fav-app-tile, .desk-ctx-menu")) return;
 
     const widgetEl = ev.target.closest(".desktop-widget");
@@ -931,11 +1000,53 @@ export async function bootDesktopCanvas() {
   rootEl.addEventListener("pointercancel", finishInteraction);
 
   rootEl.addEventListener("contextmenu", (ev) => {
-    if (state.openFolderId || state.eventModalOpen) return;
+    if (state.openFolderId || state.eventModalOpen || state.createModal) return;
     ev.preventDefault();
     state.ctxMenu = { x: Math.round(ev.clientX), y: Math.round(ev.clientY) };
     render();
   });
+
+  function openCreateDialog(kind, targetDir = null) {
+    const locale = getLocale();
+    const meta = getCreateMeta(kind, locale);
+    state.ctxMenu = null;
+    state.createModal = { kind, targetDir, draftName: meta.defaultName };
+    syncModalFocus();
+    render();
+    const inp = document.getElementById("create-item-input");
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+  }
+
+  async function submitCreateDialog(openAfter) {
+    if (!state.createModal) return;
+    const { kind, targetDir } = state.createModal;
+    const rawName = (document.getElementById("create-item-input")?.value || state.createModal.draftName || "").trim();
+    state.createModal = null;
+    syncModalFocus();
+    render();
+
+    const res = await sendHost("desktop.createItem", {
+      targetDir: targetDir || "",
+      kind,
+      name: rawName,
+      openAfter: Boolean(openAfter),
+    });
+    const locale = getLocale();
+    if (res && res.success) {
+      await refreshAllPreviews();
+      if (state.openFolderId) {
+        const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
+        if (state.currentSubPath) await openDirectoryPath(state.currentSubPath);
+        else if (folder) await loadFolderRootEntries(folder);
+      }
+      showToast(t(locale, "desktopCreatedToast", { name: res.name || rawName }));
+    } else {
+      showToast(t(locale, "desktopCreateFailedToast"));
+    }
+  }
 
   rootEl.addEventListener("click", async (ev) => {
     if (Date.now() < suppressNextClickUntil) return;
@@ -949,9 +1060,28 @@ export async function bootDesktopCanvas() {
       return;
     }
     const act = actEl.dataset.act;
-    if (act === "close-modals" && stopEl && actEl !== ev.target) return;
+    if ((act === "close-modals" || act === "close-create-modal") && stopEl && actEl !== ev.target) return;
 
-    if (act === "ctx-toggle-lock") {
+    if (act === "ctx-new-item") {
+      ev.stopPropagation();
+      openCreateDialog(actEl.dataset.kind || "folder", null);
+      return;
+    } else if (act === "folder-new-item") {
+      ev.stopPropagation();
+      const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
+      const dir = state.currentSubPath || (folder?.kind === "directory" ? folder.path : null);
+      openCreateDialog(actEl.dataset.kind || "folder", dir);
+      return;
+    } else if (act === "confirm-create") {
+      ev.stopPropagation();
+      await submitCreateDialog(actEl.dataset.open === "true");
+      return;
+    } else if (act === "close-create-modal") {
+      state.createModal = null;
+      syncModalFocus();
+      render();
+      return;
+    } else if (act === "ctx-toggle-lock") {
       ev.stopPropagation();
       const nextLocked = !state.config?.desktop?.locked;
       state.ctxMenu = null;
@@ -1113,6 +1243,10 @@ export async function bootDesktopCanvas() {
   });
 
   rootEl.addEventListener("input", (ev) => {
+    if (ev.target?.id === "create-item-input" && state.createModal) {
+      state.createModal.draftName = ev.target.value || "";
+      return;
+    }
     if (ev.target?.id === "event-title-input") {
       state.eventDraftTitle = ev.target.value || "";
       return;
@@ -1140,7 +1274,18 @@ export async function bootDesktopCanvas() {
   });
 
   window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && state.createModal) {
+      ev.preventDefault();
+      submitCreateDialog(false);
+      return;
+    }
     if (ev.key === "Escape") {
+      if (state.createModal) {
+        state.createModal = null;
+        syncModalFocus();
+        render();
+        return;
+      }
       if (state.ctxMenu) {
         state.ctxMenu = null;
         render();

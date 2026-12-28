@@ -165,4 +165,43 @@ public class CoreServicesTests
         Assert.False(RunningAppsService.IsLikelyBackgroundDaemon(@"D:\Weixin\Weixin.exe"));
         Assert.False(RunningAppsService.IsLikelyBackgroundDaemon(@"D:\Apps\Blender\blender.exe"));
     }
+
+    [Fact]
+    public void DesktopFolderService_CreatesValidFolderOfficeAndTextFilesWithDeduplication()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "luminadesk-create-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        try
+        {
+            var svc = new DesktopFolderService();
+
+            var f1 = svc.CreateDesktopItem(tmp, "folder", "学习资料");
+            Assert.True(f1.Success);
+            Assert.True(Directory.Exists(f1.FullPath));
+
+            var f2 = svc.CreateDesktopItem(tmp, "folder", "学习资料");
+            Assert.True(f2.Success);
+            Assert.Equal("学习资料 (2)", f2.Name);
+            Assert.True(Directory.Exists(f2.FullPath));
+
+            foreach (var kind in new[] { "docx", "xlsx", "pptx" })
+            {
+                var res = svc.CreateDesktopItem(tmp, kind, "测试文档");
+                Assert.True(res.Success);
+                Assert.True(File.Exists(res.FullPath));
+                Assert.EndsWith("." + kind, res.Name);
+                using var zip = System.IO.Compression.ZipFile.OpenRead(res.FullPath);
+                Assert.NotNull(zip.GetEntry("[Content_Types].xml"));
+            }
+
+            var txt = svc.CreateDesktopItem(tmp, "txt", "备忘录");
+            Assert.True(txt.Success);
+            Assert.Equal("备忘录.txt", txt.Name);
+            Assert.True(File.Exists(txt.FullPath));
+        }
+        finally
+        {
+            if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+        }
+    }
 }
