@@ -29,19 +29,22 @@ export const DEFAULT_CONFIG = Object.freeze({
     tintHex: "#000000",
     opacity: 96,
     scale: 1.0,
-    idleLength: 1.0,
-    desktopMaterial: "pearl",
+    idleLength: 1.45,
+    desktopMaterial: "transparent",
   }),
   modules: Object.freeze({
     desktopCanvas: true,
     dock: true,
     autoHideDock: true,
+    showDockStart: true,
     hideNativeDesktopIcons: true,
     hideNativeTaskbar: false,
   }),
   desktop: Object.freeze({
     showClock: true,
     showCalendar: true,
+    transparentInk: "light",
+    layout: Object.freeze({}),
     folders: Object.freeze([]),
   }),
   dock: Object.freeze({
@@ -139,12 +142,11 @@ export function normalizeConfig(raw) {
   const rawMods = src.modules && typeof src.modules === "object" ? src.modules : {};
   const rawDesk = src.desktop && typeof src.desktop === "object" ? src.desktop : {};
   const rawDock = src.dock && typeof src.dock === "object" ? src.dock : {};
-  const desktopMaterial = Object.prototype.hasOwnProperty.call(
-    MATERIAL_PRESETS,
-    rawApp.desktopMaterial,
-  )
-    ? rawApp.desktopMaterial
-    : "pearl";
+  const desktopMaterial =
+    rawApp.desktopMaterial === "transparent" ||
+    Object.prototype.hasOwnProperty.call(MATERIAL_PRESETS, rawApp.desktopMaterial)
+      ? rawApp.desktopMaterial
+      : "transparent";
 
   const duration = Number(rawNotif.alertDurationMs);
   const alertDurationMs =
@@ -171,6 +173,7 @@ export function normalizeConfig(raw) {
       desktopCanvas: typeof rawMods.desktopCanvas === "boolean" ? rawMods.desktopCanvas : true,
       dock: typeof rawMods.dock === "boolean" ? rawMods.dock : true,
       autoHideDock: typeof rawMods.autoHideDock === "boolean" ? rawMods.autoHideDock : true,
+      showDockStart: typeof rawMods.showDockStart === "boolean" ? rawMods.showDockStart : true,
       hideNativeDesktopIcons:
         typeof rawMods.hideNativeDesktopIcons === "boolean" ? rawMods.hideNativeDesktopIcons : true,
       hideNativeTaskbar:
@@ -179,6 +182,8 @@ export function normalizeConfig(raw) {
     desktop: {
       showClock: typeof rawDesk.showClock === "boolean" ? rawDesk.showClock : true,
       showCalendar: typeof rawDesk.showCalendar === "boolean" ? rawDesk.showCalendar : true,
+      transparentInk: rawDesk.transparentInk === "dark" ? "dark" : "light",
+      layout: rawDesk.layout && typeof rawDesk.layout === "object" ? { ...rawDesk.layout } : {},
       folders: Array.isArray(rawDesk.folders) ? rawDesk.folders.filter((f) => f && f.id) : [],
     },
     dock: {
@@ -284,8 +289,8 @@ export function calcWindowGeometry(
     padBottom = useAcrylic ? 0 : 18;
     interactiveFocus = false;
   } else {
-    visW = Math.round(126 * idleLength * scale);
-    visH = Math.round(28 * scale);
+    visW = Math.round(206 * idleLength * scale);
+    visH = Math.round(30 * scale);
     logicalRadius = Math.round(visH / 2);
     padX = useAcrylic ? 0 : 10;
     padTop = useAcrylic ? 0 : 4;
@@ -341,6 +346,7 @@ export function createIslandStore(options = {}) {
   let lastRunningAppsSig = JSON.stringify(runningApps);
   let discoveredNotifApps = [];
   let activeMedia = null;
+  let connectivity = { wifiOn: true, bluetoothOn: false, hasBluetoothRadio: false };
   let alertHovered = false;
   let alertFocused = false;
   let alertTimer = null;
@@ -387,6 +393,7 @@ export function createIslandStore(options = {}) {
       },
       discoveredNotifApps: [...discoveredNotifApps],
       activeMedia,
+      connectivity: { ...connectivity },
       isFullscreen,
       isPresentation,
       alertHovered,
@@ -440,6 +447,13 @@ export function createIslandStore(options = {}) {
       }
       if (Array.isArray(payload.discoveredNotifApps)) {
         discoveredNotifApps = [...payload.discoveredNotifApps];
+      }
+      if (payload.connectivity && typeof payload.connectivity === "object") {
+        connectivity = {
+          wifiOn: Boolean(payload.connectivity.wifiOn),
+          bluetoothOn: Boolean(payload.connectivity.bluetoothOn),
+          hasBluetoothRadio: Boolean(payload.connectivity.hasBluetoothRadio),
+        };
       }
       emit();
     },
@@ -779,6 +793,22 @@ export function createIslandStore(options = {}) {
       lastRunningAppsSig = sig;
       runningApps = next;
       if (mode === "drawer") emit();
+    },
+
+    setConnectivity(next) {
+      if (!next || typeof next !== "object") return;
+      const wifiOn = Boolean(next.wifiOn);
+      const bluetoothOn = Boolean(next.bluetoothOn);
+      const hasBluetoothRadio = Boolean(next.hasBluetoothRadio);
+      if (
+        wifiOn === connectivity.wifiOn &&
+        bluetoothOn === connectivity.bluetoothOn &&
+        hasBluetoothRadio === connectivity.hasBluetoothRadio
+      ) {
+        return;
+      }
+      connectivity = { wifiOn, bluetoothOn, hasBluetoothRadio };
+      if (mode === "idle") emit();
     },
 
     setActiveMedia(media) {

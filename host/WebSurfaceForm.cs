@@ -34,6 +34,8 @@ public abstract class WebSurfaceForm : Form
         Controls.Add(WebView);
     }
 
+    protected virtual bool UseTransparentFrame => true;
+
     public async Task InitializeSurfaceAsync(
         CoreWebView2Environment env,
         string uiDir,
@@ -41,7 +43,12 @@ public abstract class WebSurfaceForm : Form
         Func<WebSurfaceForm, string, JsonObject, Task<object?>> rpcHandler)
     {
         _rpcHandler = rpcHandler;
-        BackdropController.ExtendTransparentFrame(Handle);
+        _ = Handle;
+        WebView.CreateControl();
+        if (UseTransparentFrame)
+        {
+            BackdropController.ExtendTransparentFrame(Handle);
+        }
 
         await WebView.EnsureCoreWebView2Async(env);
         var core = WebView.CoreWebView2;

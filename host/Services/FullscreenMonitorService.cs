@@ -64,11 +64,17 @@ public sealed class FullscreenMonitorService : IDisposable
                 rect.Top <= b.Top + 2 &&
                 rect.Right >= b.Right - 2 &&
                 rect.Bottom >= b.Bottom - 2;
-            // Reject ordinary maximized windows with titlebars when taskbar is hidden
-            rectFullscreen = coversPrimary && !hasStandardCaption;
+            // Reject ordinary maximized windows (including borderless Electron apps like Codex/VS Code)
+            // when native taskbar is hidden — real fullscreen videos/games are un-maximized borderless popups.
+            rectFullscreen = IsBorderlessFullscreenRect(coversPrimary, hasStandardCaption, IsZoomed(fg));
         }
 
         return new FullscreenState(qunsFullscreen || rectFullscreen, isPresentation);
+    }
+
+    public static bool IsBorderlessFullscreenRect(bool coversPrimary, bool hasStandardCaption, bool isMaximized)
+    {
+        return coversPrimary && !hasStandardCaption && !isMaximized;
     }
 
     private void Poll()
@@ -113,6 +119,7 @@ public sealed class FullscreenMonitorService : IDisposable
     [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int pquns);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+    [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 }

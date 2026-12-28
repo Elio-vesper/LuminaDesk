@@ -31,7 +31,9 @@ public sealed class IslandForm : WebSurfaceForm
     public IslandForm()
     {
         TopMost = true;
-        Size = new System.Drawing.Size(220, 60);
+        Size = new System.Drawing.Size(340, 56);
+        var b = Screen.PrimaryScreen?.Bounds ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        Location = new System.Drawing.Point(b.Left + (b.Width - Size.Width) / 2, b.Top + 4);
     }
 
     protected override bool ShowWithoutActivation => !_interactiveFocus;

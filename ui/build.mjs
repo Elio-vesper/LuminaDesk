@@ -28,6 +28,7 @@ const BUNDLES = [
       "i18n.mjs",
       "theme-engine.mjs",
       "desktop-core.mjs",
+      "desktop-layout.mjs",
       "host-bridge.mjs",
       "desktop-main.mjs",
     ],
@@ -37,7 +38,21 @@ const BUNDLES = [
     html: "dock.html",
     css: "dock.css",
     jsOut: "dock.js",
-    modules: ["theme-engine.mjs", "dock-main.mjs"],
+    modules: ["i18n.mjs", "theme-engine.mjs", "dock-main.mjs"],
+  },
+  {
+    name: "settings",
+    html: "settings.html",
+    css: "settings.css",
+    jsOut: "settings.js",
+    modules: [
+      "i18n.mjs",
+      "theme-engine.mjs",
+      "message-parser.mjs",
+      "running-apps.mjs",
+      "state-machine.mjs",
+      "settings-main.mjs",
+    ],
   },
 ];
 

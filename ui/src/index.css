@@ -95,19 +95,19 @@ body {
   box-shadow: inset 0 1px 0 var(--island-catchlight);
 }
 
-/* ---------- State 1: Idle Capsule ---------- */
+/* ---------- State 1: Idle Capsule (Symmetric 3-Zone: Clock | Dot | Wi-Fi + BT) ---------- */
 .island-idle-btn {
   appearance: none;
   cursor: pointer;
-  width: calc(126px * var(--island-idle-length) * var(--island-scale));
-  height: calc(28px * var(--island-scale));
+  width: calc(206px * var(--island-idle-length) * var(--island-scale));
+  height: calc(30px * var(--island-scale));
   border-radius: 999px;
-  padding: 0 calc(11px * var(--island-scale));
+  padding: 0 calc(14px * var(--island-scale));
   box-shadow: var(--island-idle-shadow);
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  gap: calc(7px * var(--island-scale));
+  gap: calc(8px * var(--island-scale));
   transition:
     width 200ms var(--island-ease-enter),
     height 200ms var(--island-ease-enter),
@@ -116,13 +116,9 @@ body {
   animation: island-pill-in var(--island-dur-exit) var(--island-ease-exit) both;
 }
 
-.island-idle-btn[data-calm="true"] {
-  justify-content: center;
-}
-
 .island-idle-btn:hover {
   border-color: var(--island-catchlight);
-  transform: scale(1.02);
+  transform: scale(1.015);
 }
 
 .island-stage[data-backdrop="acrylic"] .island-idle-btn:hover {
@@ -132,8 +128,43 @@ body {
 .island-idle-left {
   display: inline-flex;
   align-items: center;
-  gap: calc(6px * var(--island-scale));
+  justify-content: flex-start;
+  gap: calc(5px * var(--island-scale));
   min-width: 0;
+  overflow: hidden;
+}
+
+.island-idle-center {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.island-idle-right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(7px * var(--island-scale));
+  min-width: 0;
+}
+
+.island-conn-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--island-ink-primary);
+  opacity: 0.92;
+  flex-shrink: 0;
+  transition: opacity 150ms ease;
+}
+
+.island-conn-glyph[data-on="false"] {
+  opacity: 0.30;
+}
+
+.island-conn-glyph svg {
+  width: calc(13px * var(--island-scale));
+  height: calc(13px * var(--island-scale));
 }
 
 .island-lens-dot {

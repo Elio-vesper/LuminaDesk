@@ -8,8 +8,9 @@
 
 ## Features / 核心特性
 
-### 1. Customizable Dynamic Island (with Live Clock) / 自定义灵动岛（内置实时时钟）
-- **Live Clock Inside the Island**: Always-visible tabular `HH:MM` live clock inside the top-center capsule and expanded drawer header — no separate top menu bar cluttering the screen edge.
+### 1. Customizable Dynamic Island (Time · Dot · Wi-Fi & Bluetooth) / 自定义灵动岛
+- **Symmetric 3-Zone Wide Capsule**: Live tabular `HH:MM` clock on the left, iconic status/lens dot in the center, and live Windows Wi-Fi & Bluetooth indicators on the right — zero cluttered top menu bar.
+- **Standalone Control Center App (`LuminaDesk 控制中心`)**: Clicking `⚙️` opens a full native macOS-style desktop settings window (5 clean sections: Dynamic Island, Desktop Modules, Floating Dock, Notifications, Background Apps) rather than cramming settings inside the narrow capsule dropdown.
 - **4 Optical Materials & Custom Tint**: Obsidian Ceramic (`黑曜陶瓷`), Smoked Acrylic (`烟熏磨砂`), Frosted Pearl (`珍珠毛玻璃`), and Crystal Clear (`晶莹高透`), plus curated swatches, inline HSL/Hex custom tint, opacity slider, and automatic WCAG luminance contrast switching.
 - **Dual-Slider Proportional Scaling (`大小 + 长短联动`)**:
   - **Overall Scale (`85%–140%`)**: Proportionally scales the idle capsule, incoming notification alert banner (card width, avatar, typography, padding), and expanded drawer together.
@@ -18,15 +19,16 @@
 - **Background Running Apps & Media Controls (SMTC)**: Curated running apps + tray-minimized desktop app wake-up, user pin/unpin (`★`), smart category toggles (`Chat & AI`, `Music & Video`, `Games & Launchers`), and native Play/Pause/Prev/Next controls.
 - **Fullscreen Awareness**: Automatically hides over fullscreen videos and games while optionally letting incoming alerts pop out without stealing keyboard focus.
 
-### 2. Minimal Bento Desktop Canvas / 极简模块化桌面
-- Places an interactive translucent Bento layer cleanly behind normal windows over your desktop wallpaper (persisting smoothly through `Win+D`), optionally hiding scattered Windows desktop icons (100% reversible from Settings or System Tray) and presenting only:
-  - **Clock Card (`大时钟卡片`)**
-  - **Interactive Monthly Calendar Card (`月历卡片`)**
-  - **Expandable Large Folder Cards (`大文件夹卡片`)**: Supports **both** live-linked real Windows folders (with subfolder browsing, search, and crisp macOS blue folder & **blue zipper archive icons** for `.zip` / `.7z` / `.rar` / `.tar` / `.gz`) **and** custom App Shortcut Groups!
+### 2. Transparent, Freely Draggable & Resizable Bento Desktop / 纯粹透明自由排版桌面
+- Places a pure-transparent, borderless Bento layer cleanly behind normal windows over your desktop wallpaper (persisting smoothly through `Win+D`), with **direct drag-to-move** and **corner drag-to-resize** on every widget:
+  - **Transparent Clock Card (`透明时钟`)**
+  - **Transparent Monthly Calendar Card (`透明月历`)**
+  - **Transparent Expandable Large Folder Cards (`透明大文件夹`)**: Supports **both** live-linked real Windows folders (with subfolder browsing, search, and crisp macOS blue folder & **blue zipper archive icons** for `.zip` / `.7z` / `.rar` / `.tar` / `.gz`) **and** custom App Shortcut Groups — managed cleanly from the Control Center without desktop corner clutter!
 
-### 3. macOS-Style Auto-Hide Floating Dock / 独立自动隐藏底部 Dock
-- **Auto-Hide Floating Dock**: Pinned + live running apps with active indicator dots, smooth spring hover magnification, click-to-focus/launch, and right-click Pin/Unpin.
-- **Guaranteed Reversible Native Shell Integration**: Native Windows Taskbar hiding is opt-in inside **Settings -> Desktop UI** and automatically restores on normal exit, crash, session end, tray menu, or via `scripts/restore-windows-shell.ps1`.
+### 3. macOS-Style Auto-Hide Floating Dock with Start & Power Menu / 独立底部 Dock 与开始电源菜单
+- **Start & Power Popover (`开始与电源`)**: Far-left Start orb opens a sleek frosted popover with quick pinned apps, native Windows Start Menu, Control Center, Task Manager, and **Lock / Sleep / Restart / Shut Down** (with 2-step safety confirmation for Restart & Shut Down).
+- **Full Pinned-App Manager in Settings**: Search installed Windows apps, browse any local `.exe`, reorder, or unpin right inside **Control Center -> Bottom Dock**, plus smooth spring hover magnification and right-click pin/unpin.
+- **Guaranteed Reversible Native Shell Integration**: Native Windows Taskbar hiding is opt-in inside **Control Center -> Desktop Modules** and automatically restores on normal exit, crash, session end, tray menu, or via `scripts/restore-windows-shell.ps1`.
 
 ### 4. Full Bilingual Localization / 全套中英双语
 - Auto-detects Windows display language on first launch and supports live switching between **简体中文** and **English** across the Dynamic Island, Desktop Canvas, Dock, and Windows System Tray.

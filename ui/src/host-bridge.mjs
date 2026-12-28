@@ -126,5 +126,9 @@ export function createHostBridge() {
     discoverNotifications() {
       return request("notifications.discover", {}).catch(() => null);
     },
+
+    openSettingsApp(section = "island") {
+      return request("host.openSettings", { section }).catch(() => false);
+    },
   };
 }

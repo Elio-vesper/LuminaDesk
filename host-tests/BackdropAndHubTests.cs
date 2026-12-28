@@ -138,4 +138,12 @@ public class BackdropAndHubTests
         Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: false, taskbarVisible: true, foregroundClass: "Chrome_WidgetWin_1"));
         Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: true, taskbarVisible: true, foregroundClass: "Windows.UI.Core.CoreWindow"));
     }
+
+    [Fact]
+    public void FullscreenMonitorService_DoesNotTreatMaximizedFramelessAppsAsFullscreenGames()
+    {
+        Assert.False(FullscreenMonitorService.IsBorderlessFullscreenRect(coversPrimary: true, hasStandardCaption: false, isMaximized: true));
+        Assert.False(FullscreenMonitorService.IsBorderlessFullscreenRect(coversPrimary: true, hasStandardCaption: true, isMaximized: false));
+        Assert.True(FullscreenMonitorService.IsBorderlessFullscreenRect(coversPrimary: true, hasStandardCaption: false, isMaximized: false));
+    }
 }

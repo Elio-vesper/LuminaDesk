@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -121,6 +122,81 @@ public sealed class ShellVisibilityService
         LockWorkStation();
     }
 
+    public void SleepWorkstation()
+    {
+        try
+        {
+            Application.SetSuspendState(PowerState.Suspend, false, false);
+        }
+        catch
+        {
+            // Ignore power state refusal.
+        }
+    }
+
+    public void RestartWorkstation()
+    {
+        RestoreAll();
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "shutdown.exe",
+                Arguments = "/r /t 0",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+        }
+        catch
+        {
+            // Ignore.
+        }
+    }
+
+    public void ShutdownWorkstation()
+    {
+        RestoreAll();
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "shutdown.exe",
+                Arguments = "/s /t 0",
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+        }
+        catch
+        {
+            // Ignore.
+        }
+    }
+
+    public void OpenNativeStartMenu()
+    {
+        try
+        {
+            keybd_event(VK_LWIN, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_LWIN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        }
+        catch
+        {
+            // Ignore.
+        }
+    }
+
+    public void OpenTaskManager()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = "taskmgr.exe", UseShellExecute = true });
+        }
+        catch
+        {
+            // Ignore.
+        }
+    }
+
     private static IntPtr FindShellDefView()
     {
         var progman = FindWindow("Progman", null);
@@ -156,6 +232,8 @@ public sealed class ShellVisibilityService
     private const int SW_SHOW = 5;
     private const uint WM_COMMAND = 0x0111;
     private const int TOGGLE_DESKTOP_ICONS_CMD = 0x7402;
+    private const byte VK_LWIN = 0x5B;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
@@ -166,4 +244,5 @@ public sealed class ShellVisibilityService
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool LockWorkStation();
+    [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 }

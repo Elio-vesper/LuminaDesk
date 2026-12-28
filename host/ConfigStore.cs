@@ -113,14 +113,15 @@ public sealed class ConfigStore
                 ["tintHex"] = "#000000",
                 ["opacity"] = 96,
                 ["scale"] = 1.0,
-                ["idleLength"] = 1.0,
-                ["desktopMaterial"] = "pearl",
+                ["idleLength"] = 1.45,
+                ["desktopMaterial"] = "transparent",
             },
             ["modules"] = new JsonObject
             {
                 ["desktopCanvas"] = true,
                 ["dock"] = true,
                 ["autoHideDock"] = true,
+                ["showDockStart"] = true,
                 ["hideNativeDesktopIcons"] = true,
                 ["hideNativeTaskbar"] = false,
             },
@@ -148,6 +149,8 @@ public sealed class ConfigStore
             {
                 ["showClock"] = true,
                 ["showCalendar"] = true,
+                ["transparentInk"] = "light",
+                ["layout"] = new JsonObject(),
                 ["folders"] = folders,
             },
             ["dock"] = new JsonObject

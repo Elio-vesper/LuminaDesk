@@ -48,22 +48,33 @@ test("idle markup shows playing track title when idleLength >= 1.32 and applies 
   assert.match(html, /--island-idle-length:\s*1\.5/);
 });
 
-test("idle capsule and drawer header display formatted HH:MM live clock and settings omit TopBar toggles", () => {
-  const fixedNow = new Date(2026, 11, 27, 19, 45, 0).getTime();
-  const idleHtml = buildIdleMarkup(makeSnapshot({ mode: "idle" }), { now: fixedNow });
-  assert.match(idleHtml, /data-clock="time"/);
-  assert.match(idleHtml, />19:45</);
-
-  const drawerHtml = buildDrawerMarkup(makeSnapshot({ settingsOpen: false }), { now: fixedNow });
-  assert.match(drawerHtml, /data-clock="time"/);
-  assert.match(drawerHtml, />19:45</);
-
-  const modulesHtml = buildDrawerMarkup(
-    makeSnapshot({ settingsOpen: true, settingsSection: "modules" }),
+test("idle capsule renders symmetric left clock, center lens dot, and right Wi-Fi + Bluetooth indicators", () => {
+  const fixedNow = new Date(2026, 11, 27, 20, 8, 0).getTime();
+  const idleHtml = buildIdleMarkup(
+    makeSnapshot({
+      mode: "idle",
+      connectivity: { wifiOn: true, bluetoothOn: false },
+    }),
     { now: fixedNow },
   );
-  assert.doesNotMatch(modulesHtml, /data-key="topBar"/);
-  assert.doesNotMatch(modulesHtml, /data-key="autoHideTopBar"/);
+  assert.match(idleHtml, /data-clock="time"/);
+  assert.match(idleHtml, />20:08</);
+  assert.match(idleHtml, /island-lens-dot/);
+  assert.match(idleHtml, /data-indicator="wifi"[^>]*data-on="true"/);
+  assert.match(idleHtml, /data-indicator="bluetooth"[^>]*data-on="false"/);
+  // Ensure ordering: clock -> center dot -> wifi/bluetooth
+  assert.ok(idleHtml.indexOf('data-clock="time"') < idleHtml.indexOf("island-lens-dot"));
+  assert.ok(idleHtml.indexOf("island-lens-dot") < idleHtml.indexOf('data-indicator="wifi"'));
+});
+
+test("drawer header displays live clock and opens standalone Settings app instead of inline settings", () => {
+  const fixedNow = new Date(2026, 11, 27, 20, 8, 0).getTime();
+  const drawerHtml = buildDrawerMarkup(makeSnapshot({ settingsOpen: false }), { now: fixedNow });
+  assert.match(drawerHtml, /data-clock="time"/);
+  assert.match(drawerHtml, />20:08</);
+  assert.match(drawerHtml, /data-action="open-settings-app"/);
+  assert.match(drawerHtml, /aria-controls="island-panel-apps"/);
+  assert.doesNotMatch(drawerHtml, /data-settings-view=/);
 });
 
 test("alert markup scales proportionally with --island-scale and escapes untrusted HTML", () => {
@@ -85,27 +96,12 @@ test("alert markup scales proportionally with --island-scale and escapes untrust
   assert.match(html, /Just now/);
 });
 
-test("drawer markup includes top-right settings gear and inline HSL/Hex controls without native type=color", () => {
-  const drawerHtml = buildDrawerMarkup(makeSnapshot({ settingsOpen: false }));
-  assert.match(drawerHtml, /data-action="toggle-settings"/);
-  assert.match(drawerHtml, /aria-controls="island-panel-apps"/);
-
-  const settingsHtml = buildDrawerMarkup(
-    makeSnapshot({ settingsOpen: true, settingsSection: "appearance" }),
-  );
-  assert.doesNotMatch(settingsHtml, /type="color"/);
-  assert.match(settingsHtml, /data-slider="scale"/);
-  assert.match(settingsHtml, /data-slider="idleLength"/);
-  assert.match(settingsHtml, /data-slider="hue"/);
-  assert.match(settingsHtml, /data-input="tint-hex"/);
-  assert.match(settingsHtml, /data-action="set-language"/);
-});
-
-test("in-place patching preserves live Settings appearance inputs when background runningApps/media events arrive", () => {
+test("in-place patching preserves live drawer DOM when background runningApps/media events arrive", () => {
   const listeners = new Map();
   let rootInnerHtmlSetCount = 0;
-  const mockInput = { value: "100", dataset: { slider: "scale" } };
-  const mockReadout = { textContent: "100%" };
+  const appsListEl = { innerHTML: "" };
+  const extraSlotEl = { innerHTML: "" };
+  const mediaSlotEl = { innerHTML: "" };
   const styleMap = new Map();
 
   const stageEl = {
@@ -125,8 +121,9 @@ test("in-place patching preserves live Settings appearance inputs when backgroun
       listeners.set(type, fn);
     },
     querySelector(sel) {
-      if (sel === '[data-slider="scale"]') return mockInput;
-      if (sel === '[data-readout="scale"]') return mockReadout;
+      if (sel === "#island-apps-list") return appsListEl;
+      if (sel === "#island-extra-apps-slot") return extraSlotEl;
+      if (sel === "#island-media-slot") return mediaSlotEl;
       return null;
     },
     querySelectorAll() {
@@ -139,14 +136,13 @@ test("in-place patching preserves live Settings appearance inputs when backgroun
   const liveEl = { textContent: "" };
 
   const renderer = createIslandRenderer(stageEl, rootEl, liveEl, {});
-  const s1 = makeSnapshot({ settingsOpen: true, settingsSection: "appearance" });
+  const s1 = makeSnapshot({ mode: "drawer", settingsOpen: false });
   renderer.render(s1);
   assert.equal(rootInnerHtmlSetCount, 1);
 
-  // Incoming background running-apps and media updates while Settings -> Appearance is open
   const s2 = makeSnapshot({
-    settingsOpen: true,
-    settingsSection: "appearance",
+    mode: "drawer",
+    settingsOpen: false,
     activeMedia: { id: "m1", title: "Track", author: "Artist", playing: true },
     runningApps: {
       curated: [{ exeKey: "steam.exe", label: "Steam", statusText: "Running", dotColor: "#66C0F4" }],
@@ -155,7 +151,7 @@ test("in-place patching preserves live Settings appearance inputs when backgroun
     },
   });
   renderer.render(s2);
-  // Must NOT blow away rootEl.innerHTML while user is dragging sliders or typing hex!
   assert.equal(rootInnerHtmlSetCount, 1);
+  assert.match(appsListEl.innerHTML, /Steam/);
   assert.equal(styleMap.get("--island-ink-primary"), "#F8FAFC");
 });

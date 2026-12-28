@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   SUPPORTED_LOCALES,
   MESSAGES,
@@ -7,6 +10,23 @@ import {
   t,
   formatRelativeTime,
 } from "../src/i18n.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const srcDir = path.resolve(__dirname, "..", "src");
+
+test("every t() translation key referenced across ui/src exists in zh-CN and en-US", () => {
+  const missing = [];
+  for (const file of fs.readdirSync(srcDir).filter((f) => f.endsWith(".mjs") && f !== "i18n.mjs")) {
+    const code = fs.readFileSync(path.join(srcDir, file), "utf8");
+    for (const m of code.matchAll(/\bt\(\s*[^,]+,\s*["']([A-Za-z0-9_]+)["']/g)) {
+      const key = m[1];
+      if (!Object.prototype.hasOwnProperty.call(MESSAGES["zh-CN"], key)) {
+        missing.push(`${file}:${key}`);
+      }
+    }
+  }
+  assert.deepEqual(missing, []);
+});
 
 test("zh-CN and en-US dictionaries have identical key sets and no empty strings", () => {
   assert.deepEqual(SUPPORTED_LOCALES, ["zh-CN", "en-US"]);

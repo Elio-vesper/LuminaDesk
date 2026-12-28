@@ -24,15 +24,20 @@ public sealed class StateHub : ApplicationContext
     private readonly RunningAppsService _runningAppsService;
     private readonly FullscreenMonitorService _fullscreenService;
     private readonly MediaSessionService _mediaService;
+    private readonly ConnectivityStatusService _connectivityService;
     private readonly ShellVisibilityService _shellVisibility;
 
     private readonly IslandForm _islandForm;
     private readonly DesktopCanvasForm _desktopForm;
     private readonly DockForm _dockForm;
+    private readonly SettingsForm _settingsForm;
     private readonly TrayController _trayController;
 
     private readonly System.Windows.Forms.Timer _edgeHoverTimer;
     private readonly string _osLocale;
+    private CoreWebView2Environment? _webEnv;
+    private string _uiDir = "";
+    private bool _settingsInitialized;
     private JsonObject _config;
     private volatile HashSet<IntPtr> _ownHwndsSnapshot = new();
     private volatile RunningAppsSnapshot _latestRunning;
@@ -52,10 +57,12 @@ public sealed class StateHub : ApplicationContext
         _islandForm = new IslandForm();
         _desktopForm = new DesktopCanvasForm();
         _dockForm = new DockForm();
+        _settingsForm = new SettingsForm();
 
         RegisterHandleTracking(_islandForm);
         RegisterHandleTracking(_desktopForm);
         RegisterHandleTracking(_dockForm);
+        RegisterHandleTracking(_settingsForm);
 
         Func<HashSet<IntPtr>> ownHwnds = () => _ownHwndsSnapshot;
 
@@ -63,14 +70,16 @@ public sealed class StateHub : ApplicationContext
         _runningAppsService = new RunningAppsService(ownHwnds);
         _fullscreenService = new FullscreenMonitorService(ownHwnds);
         _mediaService = new MediaSessionService();
+        _connectivityService = new ConnectivityStatusService();
         _latestRunning = _runningAppsService.CaptureSnapshot();
 
         var resolvedLocale = Localization.ResolveLocale(_configStore.ReadLanguagePreference(), _osLocale);
+        _settingsForm.UpdateTitle(resolvedLocale);
         _trayController = new TrayController(
             resolvedLocale,
             StartupManager.IsEnabled(),
             onOpenPanel: () => _islandForm.PostEvent("host.toggleDrawer"),
-            onOpenSettings: () => _islandForm.PostEvent("host.openSettings", new { section = "appearance" }),
+            onOpenSettings: () => RunOnUi(() => OpenSettingsWindow("island")),
             onToggleDnd: () => _islandForm.PostEvent("host.toggleDnd"),
             onToggleDesktopIcons: () => ToggleDesktopIconsFromShell(),
             onRestoreNativeShell: () => RestoreNativeShellAndUpdateConfig(),
@@ -94,7 +103,7 @@ public sealed class StateHub : ApplicationContext
     private void RebuildOwnHwndsSnapshot()
     {
         var next = new HashSet<IntPtr>();
-        foreach (var f in new Form[] { _islandForm, _desktopForm, _dockForm })
+        foreach (var f in new Form[] { _islandForm, _desktopForm, _dockForm, _settingsForm })
         {
             if (!f.IsDisposed && f.IsHandleCreated) next.Add(f.Handle);
         }
@@ -110,6 +119,9 @@ public sealed class StateHub : ApplicationContext
         _islandForm.DisplaySettingsChanged += OnDisplayChanged;
         _islandForm.SessionEnding += () => _shellVisibility.RestoreAll();
 
+        _dockForm.StartMenuDeactivated += () =>
+            _dockForm.PostEvent("dock.closeStart");
+
         _notificationWatcher.ToastReceived += toast =>
             _islandForm.PostEvent("notification.received", toast);
 
@@ -117,6 +129,7 @@ public sealed class StateHub : ApplicationContext
         {
             _latestRunning = snap;
             _islandForm.PostEvent("runningApps.changed", snap);
+            if (_settingsInitialized) _settingsForm.PostEvent("runningApps.changed", snap);
             RebuildAndPushDockItems();
         };
 
@@ -129,6 +142,9 @@ public sealed class StateHub : ApplicationContext
 
         _mediaService.Changed += sessions =>
             _islandForm.PostEvent("media.changed", sessions);
+
+        _connectivityService.Changed += conn =>
+            _islandForm.PostEvent("connectivity.changed", conn);
 
         SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -154,6 +170,8 @@ public sealed class StateHub : ApplicationContext
                 "LuminaDesk",
                 "WebView2Data");
             var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+            _webEnv = env;
+            _uiDir = uiDir;
 
             // Show base forms cleanly before initializing WebView2
             _islandForm.Show();
@@ -163,7 +181,9 @@ public sealed class StateHub : ApplicationContext
             await Task.WhenAll(
                 _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync),
                 _desktopForm.InitializeSurfaceAsync(env, uiDir, "desktop.html", HandleRpcAsync),
-                _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync));
+                _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync),
+                _settingsForm.InitializeSurfaceAsync(env, uiDir, "settings.html", HandleRpcAsync));
+            _settingsInitialized = true;
 
             _notificationWatcher.Start();
             await _mediaService.StartAsync();
@@ -191,6 +211,7 @@ public sealed class StateHub : ApplicationContext
             {
                 var mon = GetPrimaryMonitorDto();
                 var media = await _mediaService.GetSnapshotAsync();
+                var connectivity = await _connectivityService.QueryNowAsync();
                 _latestRunning = _runningAppsService.CaptureSnapshot();
                 _latestFullscreen = _fullscreenService.QueryNow();
                 return new
@@ -201,7 +222,22 @@ public sealed class StateHub : ApplicationContext
                     discoveredNotificationApps = _notificationWatcher.DiscoverApps(),
                     runningApps = _latestRunning,
                     mediaSessions = media,
+                    connectivity,
                     fullscreen = _latestFullscreen,
+                    startupEnabled = StartupManager.IsEnabled(),
+                    transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
+                };
+            }
+
+            case "settings.init":
+            {
+                _latestRunning = _runningAppsService.CaptureSnapshot();
+                return new
+                {
+                    osLocale = _osLocale,
+                    config = _config,
+                    discoveredNotificationApps = _notificationWatcher.DiscoverApps(),
+                    runningApps = _latestRunning,
                     startupEnabled = StartupManager.IsEnabled(),
                     transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
                 };
@@ -222,6 +258,7 @@ public sealed class StateHub : ApplicationContext
                 RebuildAndPushDockItems();
                 return new
                 {
+                    osLocale = _osLocale,
                     config = _config,
                     items = _latestDockItems,
                 };
@@ -314,7 +351,7 @@ public sealed class StateHub : ApplicationContext
 
             case "desktop.discoverApps":
             {
-                return _desktopFolderService.DiscoverInstalledApps();
+                return await Task.Run(() => _desktopFolderService.DiscoverInstalledApps());
             }
 
             case "desktop.pickFolder":
@@ -346,10 +383,46 @@ public sealed class StateHub : ApplicationContext
                 return true;
             }
 
+            case "dock.setStartOpen":
+            {
+                bool open = ReadBool(payload, "open", false);
+                RunOnUi(() =>
+                {
+                    _dockForm.SetStartMenuOpen(open, _latestDockItems.Count);
+                    if (!open) _islandForm.EnsureAboveTopBar();
+                });
+                return true;
+            }
+
+            case "dock.pickExe":
+            {
+                object? picked = null;
+                RunOnUiSync(() =>
+                {
+                    using var dlg = new OpenFileDialog
+                    {
+                        Filter = "Applications (*.exe;*.lnk)|*.exe;*.lnk|All Files (*.*)|*.*",
+                        CheckFileExists = true,
+                        DereferenceLinks = false,
+                    };
+                    if (dlg.ShowDialog(_settingsForm.Visible ? _settingsForm : null) == DialogResult.OK)
+                    {
+                        var file = dlg.FileName;
+                        picked = new
+                        {
+                            name = Path.GetFileNameWithoutExtension(file),
+                            targetPath = file,
+                            iconDataUri = IconExtractor.ExtractDataUri(file),
+                        };
+                    }
+                });
+                return picked;
+            }
+
             case "host.openSettings":
             {
-                var section = payload["section"]?.GetValue<string>() ?? "appearance";
-                _islandForm.PostEvent("host.openSettings", new { section });
+                var section = payload["section"]?.GetValue<string>() ?? "island";
+                RunOnUi(() => OpenSettingsWindow(section));
                 return true;
             }
 
@@ -368,6 +441,36 @@ public sealed class StateHub : ApplicationContext
             case "system.lock":
             {
                 _shellVisibility.LockWorkstation();
+                return true;
+            }
+
+            case "system.sleep":
+            {
+                _shellVisibility.SleepWorkstation();
+                return true;
+            }
+
+            case "system.restart":
+            {
+                _shellVisibility.RestartWorkstation();
+                return true;
+            }
+
+            case "system.shutdown":
+            {
+                _shellVisibility.ShutdownWorkstation();
+                return true;
+            }
+
+            case "system.openStartMenu":
+            {
+                _shellVisibility.OpenNativeStartMenu();
+                return true;
+            }
+
+            case "system.openTaskManager":
+            {
+                _shellVisibility.OpenTaskManager();
                 return true;
             }
 
@@ -435,6 +538,7 @@ public sealed class StateHub : ApplicationContext
         RunOnUi(() =>
         {
             _trayController.UpdateLanguage(resolved);
+            _settingsForm.UpdateTitle(resolved);
             ApplyModuleVisibility();
         });
 
@@ -443,6 +547,18 @@ public sealed class StateHub : ApplicationContext
         if (origin != _islandForm) _islandForm.PostEvent("config.changed", _config);
         if (origin != _desktopForm) _desktopForm.PostEvent("config.changed", _config);
         if (origin != _dockForm) _dockForm.PostEvent("config.changed", _config);
+        if (origin != _settingsForm && _settingsInitialized) _settingsForm.PostEvent("config.changed", _config);
+    }
+
+    private void OpenSettingsWindow(string section)
+    {
+        if (_disposing || _settingsForm.IsDisposed) return;
+        _settingsForm.OpenOrFocus(section);
+        if (!_settingsInitialized && _webEnv is not null)
+        {
+            _settingsInitialized = true;
+            _ = _settingsForm.InitializeSurfaceAsync(_webEnv, _uiDir, "settings.html", HandleRpcAsync);
+        }
     }
 
     private void ToggleDockPin(string name, string targetPath)
@@ -616,6 +732,11 @@ public sealed class StateHub : ApplicationContext
         // Bottom Dock auto-hide
         if (GetModuleBool("dock", true) && GetModuleBool("autoHideDock", true))
         {
+            if (_dockForm.StartMenuOpen)
+            {
+                _dockLastHoverTick = now;
+                return;
+            }
             float dpiScale = _dockForm.DeviceDpi / 96f;
             int triggerZone = (int)Math.Round(6 * dpiScale);
             int keepZone = (int)Math.Round(108 * dpiScale);
@@ -726,8 +847,10 @@ public sealed class StateHub : ApplicationContext
         _runningAppsService.Dispose();
         _fullscreenService.Dispose();
         _mediaService.Dispose();
+        _connectivityService.Dispose();
         _trayController.Dispose();
 
+        try { _settingsForm.AllowRealClose(); _settingsForm.Close(); } catch { }
         try { _dockForm.Close(); } catch { }
         try { _desktopForm.Close(); } catch { }
         try { _islandForm.Close(); } catch { }

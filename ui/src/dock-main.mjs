@@ -1,6 +1,24 @@
+import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
 
 const SAFE_DOCK_ICON_RE = /^data:image\/(?:png|jpeg|webp|x-icon);base64,[A-Za-z0-9+/=]+$/;
+
+const START_ORB_SVG = `<svg viewBox="0 0 36 36" fill="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="ld-start-grad" x1="4" y1="3" x2="32" y2="33" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="52%" stop-color="#007AFF"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="32" height="32" rx="10" fill="url(#ld-start-grad)"/>
+  <path d="M18 9.2 20.5 15.5 26.8 18 20.5 20.5 18 26.8 15.5 20.5 9.2 18 15.5 15.5 18 9.2Z" fill="#FFFFFF"/>
+</svg>`;
+
+const LOCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>`;
+const SLEEP_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14.8A7.2 7.2 0 0 1 9.2 5a7.3 7.3 0 1 0 9.8 9.8Z"/></svg>`;
+const RESTART_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>`;
+const POWER_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>`;
 
 function esc(v) {
   return String(v ?? "")
@@ -12,23 +30,35 @@ function esc(v) {
 }
 
 function applyDockTheme(desktopMaterial) {
-  const preset = MATERIAL_PRESETS[desktopMaterial] || MATERIAL_PRESETS.pearl;
+  const effective =
+    !desktopMaterial || desktopMaterial === "transparent" ? "pearl" : desktopMaterial;
+  const preset = MATERIAL_PRESETS[effective] || MATERIAL_PRESETS.pearl;
   const tokens = computeMaterialTokens(
     { material: preset.id, tintHex: preset.defaultHex, opacity: preset.defaultOpacity },
     false,
   );
   const s = document.documentElement.style;
   if (!tokens.isLightSurface) {
-    s.setProperty("--dock-bg", preset.id === "obsidian" ? "rgba(10, 12, 18, 0.88)" : "rgba(18, 24, 36, 0.72)");
+    s.setProperty("--dock-bg", preset.id === "obsidian" ? "rgba(10, 12, 18, 0.88)" : "rgba(18, 24, 36, 0.74)");
+    s.setProperty("--dock-sheet-bg", "rgba(14, 19, 30, 0.92)");
     s.setProperty("--dock-border", "rgba(255, 255, 255, 0.16)");
     s.setProperty("--dock-rim", "rgba(255, 255, 255, 0.22)");
     s.setProperty("--dock-div", "rgba(255, 255, 255, 0.16)");
+    s.setProperty("--dock-ink", "#F8FAFC");
+    s.setProperty("--dock-muted", "#94A3B8");
+    s.setProperty("--dock-well", "rgba(255, 255, 255, 0.08)");
+    s.setProperty("--dock-well-hover", "rgba(255, 255, 255, 0.15)");
     s.setProperty("--dock-dot", "#38BDF8");
   } else {
     s.setProperty("--dock-bg", "rgba(246, 249, 253, 0.74)");
+    s.setProperty("--dock-sheet-bg", "rgba(249, 251, 255, 0.93)");
     s.setProperty("--dock-border", "rgba(15, 23, 42, 0.12)");
     s.setProperty("--dock-rim", "rgba(255, 255, 255, 0.88)");
     s.setProperty("--dock-div", "rgba(15, 23, 42, 0.15)");
+    s.setProperty("--dock-ink", "#0F172A");
+    s.setProperty("--dock-muted", "#475569");
+    s.setProperty("--dock-well", "rgba(15, 23, 42, 0.055)");
+    s.setProperty("--dock-well-hover", "rgba(15, 23, 42, 0.105)");
     s.setProperty("--dock-dot", "#007AFF");
   }
 }
@@ -38,9 +68,17 @@ export async function bootDock() {
   if (!rootEl) return;
 
   const state = {
+    osLocale: navigator.language || "zh-CN",
     config: null,
-    items: [], // { name, targetPath, exeKey, iconDataUri, pinned, running, windowId }
+    items: [],
+    startOpen: false,
+    confirmPower: null, // "restart" | "shutdown" | null
   };
+  let confirmTimer = null;
+
+  function getLocale() {
+    return resolveLocale(state.config?.ui?.language || "auto", state.osLocale);
+  }
 
   let seq = 3000;
   const pending = new Map();
@@ -64,6 +102,10 @@ export async function bootDock() {
         } else if (msg.event === "dock.itemsChanged" && Array.isArray(msg.payload)) {
           state.items = msg.payload;
           render();
+        } else if (msg.event === "dock.closeStart") {
+          state.startOpen = false;
+          clearPowerConfirm();
+          render();
         }
       }
     });
@@ -84,6 +126,21 @@ export async function bootDock() {
     });
   }
 
+  function clearPowerConfirm() {
+    state.confirmPower = null;
+    if (confirmTimer) {
+      clearTimeout(confirmTimer);
+      confirmTimer = null;
+    }
+  }
+
+  function setStartOpen(open) {
+    state.startOpen = Boolean(open);
+    if (!state.startOpen) clearPowerConfirm();
+    callHost("dock.setStartOpen", { open: state.startOpen });
+    render();
+  }
+
   function renderIcon(item) {
     const uri = String(item.iconDataUri || "").trim();
     if (SAFE_DOCK_ICON_RE.test(uri)) {
@@ -93,8 +150,57 @@ export async function bootDock() {
     return `<span class="dock-monogram">${ch}</span>`;
   }
 
+  function renderStartSheet(locale, pinned) {
+    if (!state.startOpen) return "";
+    const quickApps = pinned.slice(0, 8);
+    const restartLabel =
+      state.confirmPower === "restart"
+        ? t(locale, "powerConfirmRestart")
+        : t(locale, "powerRestart");
+    const shutdownLabel =
+      state.confirmPower === "shutdown"
+        ? t(locale, "powerConfirmShutdown")
+        : t(locale, "powerShutdown");
+
+    return `
+      <section class="dock-start-sheet" role="dialog" aria-label="${esc(t(locale, "startMenuTitle"))}">
+        <div class="start-head">
+          <span class="start-brand">✦ LuminaDesk</span>
+          <button type="button" class="start-close-btn" data-act="close-start" aria-label="${esc(t(locale, "closePanelAria"))}">×</button>
+        </div>
+        ${quickApps.length > 0 ? `
+          <div class="start-apps-grid">
+            ${quickApps
+              .map(
+                (app) => `
+                  <button type="button" class="start-app-tile" data-act="launch" data-path="${esc(app.targetPath)}" data-win="${app.windowId || ""}">
+                    <span class="start-app-icon">${renderIcon(app)}</span>
+                    <span class="start-app-name">${esc(app.name)}</span>
+                  </button>
+                `,
+              )
+              .join("")}
+          </div>
+        ` : ""}
+        <div class="start-shortcuts">
+          <button type="button" class="start-shortcut-btn" data-act="open-settings">⚙ ${esc(t(locale, "startOpenSettings"))}</button>
+          <button type="button" class="start-shortcut-btn" data-act="open-win-start">⊞ ${esc(t(locale, "startOpenWinMenu"))}</button>
+          <button type="button" class="start-shortcut-btn" data-act="open-taskmgr">▤ ${esc(t(locale, "startOpenTaskMgr"))}</button>
+        </div>
+        <div class="start-power-row">
+          <button type="button" class="power-btn" data-act="power-lock">${LOCK_SVG}<span>${esc(t(locale, "powerLock"))}</span></button>
+          <button type="button" class="power-btn" data-act="power-sleep">${SLEEP_SVG}<span>${esc(t(locale, "powerSleep"))}</span></button>
+          <button type="button" class="power-btn power-btn-warn" data-armed="${state.confirmPower === "restart" ? "true" : "false"}" data-act="power-restart">${RESTART_SVG}<span>${esc(restartLabel)}</span></button>
+          <button type="button" class="power-btn power-btn-danger" data-armed="${state.confirmPower === "shutdown" ? "true" : "false"}" data-act="power-shutdown">${POWER_SVG}<span>${esc(shutdownLabel)}</span></button>
+        </div>
+      </section>
+    `;
+  }
+
   function render() {
-    applyDockTheme(state.config?.appearance?.desktopMaterial || "pearl");
+    const locale = getLocale();
+    applyDockTheme(state.config?.appearance?.desktopMaterial || "transparent");
+    const showStart = state.config?.modules?.showDockStart !== false;
     const pinned = state.items.filter((i) => i.pinned);
     const runningExtra = state.items.filter((i) => !i.pinned && i.running);
 
@@ -115,11 +221,30 @@ export async function bootDock() {
       </button>
     `;
 
+    const startBtn = showStart
+      ? `
+          <button
+            type="button"
+            class="dock-item dock-start-btn"
+            data-act="toggle-start"
+            aria-expanded="${state.startOpen ? "true" : "false"}"
+            aria-label="${esc(t(locale, "startMenuTitle"))}"
+          >
+            <span class="dock-tooltip">${esc(t(locale, "startMenuTitle"))}</span>
+            <span class="dock-icon">${START_ORB_SVG}</span>
+            <span class="dock-dot" data-active="${state.startOpen ? "true" : "false"}"></span>
+          </button>
+          ${pinned.length > 0 || runningExtra.length > 0 ? `<span class="dock-divider"></span>` : ""}
+        `
+      : "";
+
     const divider =
       pinned.length > 0 && runningExtra.length > 0 ? `<span class="dock-divider"></span>` : "";
 
     rootEl.innerHTML = `
+      ${renderStartSheet(locale, pinned)}
       <nav class="dock-pill" aria-label="Application Dock">
+        ${startBtn}
         ${pinned.map(renderBtn).join("")}
         ${divider}
         ${runningExtra.map(renderBtn).join("")}
@@ -128,19 +253,58 @@ export async function bootDock() {
   }
 
   rootEl.addEventListener("click", (ev) => {
-    const btn = ev.target.closest("[data-act='launch']");
-    if (!btn) return;
-    const winId = btn.dataset.win ? Number(btn.dataset.win) : null;
-    callHost("app.activate", {
-      windowId: winId,
-      exePath: btn.dataset.path || "",
-      appUmid: "",
-    });
+    const actEl = ev.target.closest("[data-act]");
+    if (!actEl) return;
+    const act = actEl.dataset.act;
+
+    if (act === "toggle-start") {
+      setStartOpen(!state.startOpen);
+    } else if (act === "close-start") {
+      setStartOpen(false);
+    } else if (act === "launch") {
+      if (state.startOpen) setStartOpen(false);
+      const winId = actEl.dataset.win ? Number(actEl.dataset.win) : null;
+      callHost("app.activate", {
+        windowId: winId,
+        exePath: actEl.dataset.path || "",
+        appUmid: "",
+      });
+    } else if (act === "open-settings") {
+      setStartOpen(false);
+      callHost("host.openSettings", { section: "dock" });
+    } else if (act === "open-win-start") {
+      setStartOpen(false);
+      callHost("system.openStartMenu", {});
+    } else if (act === "open-taskmgr") {
+      setStartOpen(false);
+      callHost("system.openTaskManager", {});
+    } else if (act === "power-lock") {
+      setStartOpen(false);
+      callHost("system.lock", {});
+    } else if (act === "power-sleep") {
+      setStartOpen(false);
+      callHost("system.sleep", {});
+    } else if (act === "power-restart" || act === "power-shutdown") {
+      const kind = act === "power-restart" ? "restart" : "shutdown";
+      if (state.confirmPower === kind) {
+        clearPowerConfirm();
+        setStartOpen(false);
+        callHost(kind === "restart" ? "system.restart" : "system.shutdown", {});
+      } else {
+        clearPowerConfirm();
+        state.confirmPower = kind;
+        confirmTimer = setTimeout(() => {
+          state.confirmPower = null;
+          render();
+        }, 4200);
+        render();
+      }
+    }
   });
 
   rootEl.addEventListener("contextmenu", (ev) => {
     const btn = ev.target.closest("[data-act='launch']");
-    if (!btn) return;
+    if (!btn || !btn.dataset.name) return;
     ev.preventDefault();
     callHost("dock.togglePin", {
       name: btn.dataset.name || "",
@@ -148,8 +312,15 @@ export async function bootDock() {
     });
   });
 
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && state.startOpen) {
+      setStartOpen(false);
+    }
+  });
+
   const init = await callHost("dock.init", {});
   if (init) {
+    state.osLocale = init.osLocale || state.osLocale;
     state.config = init.config;
     if (Array.isArray(init.items)) state.items = init.items;
   }

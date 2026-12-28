@@ -95,7 +95,7 @@ public class CoreServicesTests
             Directory.CreateDirectory(fakeAppBase);
 
             var uiDir = AssetExtractor.EnsureUiDirectory(fakeAppBase, cacheRoot);
-            foreach (var file in new[] { "index.html", "index.js", "desktop.html", "desktop.js", "dock.html", "dock.js" })
+            foreach (var file in new[] { "index.html", "index.js", "desktop.html", "desktop.js", "dock.html", "dock.js", "settings.html", "settings.js" })
             {
                 Assert.True(File.Exists(Path.Combine(uiDir, file)), $"Missing extracted asset {file}");
             }

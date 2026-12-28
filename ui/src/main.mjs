@@ -59,31 +59,11 @@ export async function bootLuminaIsland() {
       if (store.getSnapshot().mode === "drawer") store.closeDrawer();
       else store.dismissAlert();
     },
-    onToggleSettings: () => {
-      const opening = !store.getSnapshot().settingsOpen;
-      store.setSettingsOpen(opening);
-      if (opening) {
-        bridge.discoverNotifications().then((apps) => {
-          if (Array.isArray(apps)) store.setDiscoveredNotifApps(apps);
-        });
-        bridge.refreshApps().then((snap) => {
-          if (snap) applyRunningSnapshot(snap);
-        });
-      }
+    onOpenSettingsApp: () => {
+      store.closeDrawer();
+      bridge.openSettingsApp("island");
     },
     onSelectTab: (tab) => store.setActiveTab(tab),
-    onSelectSettingsSection: (sec) => {
-      store.setSettingsSection(sec);
-      if (sec === "notif") {
-        bridge.discoverNotifications().then((apps) => {
-          if (Array.isArray(apps)) store.setDiscoveredNotifApps(apps);
-        });
-      } else if (sec === "running") {
-        bridge.refreshApps().then((snap) => {
-          if (snap) applyRunningSnapshot(snap);
-        });
-      }
-    },
     onToggleDnd: () => store.toggleDnd(),
     onToggleFullscreenPopout: () => store.toggleFullscreenPopout(),
     onToggleAllowOther: () => store.toggleAllowOtherApps(),
@@ -186,6 +166,10 @@ export async function bootLuminaIsland() {
     store.setActiveMedia(selectActiveMedia(sessions));
   });
 
+  bridge.subscribe("connectivity.changed", (conn) => {
+    store.setConnectivity(conn);
+  });
+
   bridge.subscribe("fullscreen.changed", (payload) => {
     store.setFullscreen(Boolean(payload?.isFullscreen), Boolean(payload?.isPresentation));
   });
@@ -202,16 +186,6 @@ export async function bootLuminaIsland() {
     store.setTransparencyEnabled(Boolean(payload?.enabled));
   });
 
-  bridge.subscribe("host.openSettings", (payload) => {
-    store.openDrawer(true);
-    if (payload?.section) store.setSettingsSection(payload.section);
-    bridge.discoverNotifications().then((apps) => {
-      if (Array.isArray(apps)) store.setDiscoveredNotifApps(apps);
-    });
-    bridge.refreshApps().then((snap) => {
-      if (snap) applyRunningSnapshot(snap);
-    });
-  });
   bridge.subscribe("config.changed", (cfg) => {
     if (cfg && typeof cfg === "object") {
       store.hydrate({ config: cfg });
@@ -235,6 +209,7 @@ export async function bootLuminaIsland() {
     });
     if (initData.runningApps) applyRunningSnapshot(initData.runningApps);
     if (initData.mediaSessions) store.setActiveMedia(selectActiveMedia(initData.mediaSessions));
+    if (initData.connectivity) store.setConnectivity(initData.connectivity);
     if (initData.fullscreen) {
       store.setFullscreen(
         Boolean(initData.fullscreen.isFullscreen),

@@ -1,14 +1,23 @@
 :root {
-  --desk-bg: rgba(244, 247, 252, 0.72);
-  --desk-modal-bg: rgba(248, 250, 253, 0.90);
-  --desk-well: rgba(15, 23, 42, 0.06);
-  --desk-well-hover: rgba(15, 23, 42, 0.11);
-  --desk-rim: rgba(255, 255, 255, 0.72);
-  --desk-outer-ring: rgba(15, 23, 42, 0.10);
-  --desk-shadow: 0 18px 42px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.08);
-  --desk-ink-primary: #0F172A;
-  --desk-ink-body: #1E293B;
-  --desk-ink-muted: #475569;
+  --desk-bg: transparent;
+  --desk-card-border: transparent;
+  --desk-card-hover-bg: rgba(15, 23, 42, 0.22);
+  --desk-card-hover-border: rgba(255, 255, 255, 0.28);
+  --desk-card-shadow: none;
+  --desk-blur: 0px;
+  --desk-well: transparent;
+  --desk-cell-bg: transparent;
+  --desk-ink-primary: #FFFFFF;
+  --desk-ink-body: rgba(255, 255, 255, 0.94);
+  --desk-ink-muted: rgba(255, 255, 255, 0.84);
+  --desk-text-shadow: 0 2px 14px rgba(0, 0, 0, 0.62), 0 1px 3px rgba(0, 0, 0, 0.52);
+  --desk-modal-bg: rgba(248, 251, 255, 0.92);
+  --desk-modal-ink: #0F172A;
+  --desk-modal-muted: #475569;
+  --desk-modal-well: rgba(15, 23, 42, 0.06);
+  --desk-modal-well-hover: rgba(15, 23, 42, 0.11);
+  --desk-outer-ring: rgba(15, 23, 42, 0.12);
+  --desk-rim: rgba(255, 255, 255, 0.85);
   --desk-accent: #007AFF;
   --desk-ease: cubic-bezier(0.22, 1.12, 0.36, 1);
 }
@@ -32,66 +41,122 @@ body {
 }
 
 .desktop-stage {
-  width: 100%;
-  height: 100%;
-  padding: 58px 44px 96px;
-  display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  gap: 28px;
-  align-items: start;
+  width: 100vw;
+  height: 100vh;
   position: relative;
+  overflow: hidden;
 }
 
-.desktop-stage[data-has-left="false"] {
-  grid-template-columns: minmax(0, 1fr);
+/* Free-Positioned & Resizable Widgets */
+.desktop-widget {
+  position: absolute;
+  border-radius: 26px;
+  touch-action: none;
+  cursor: grab;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.desktop-widget[data-interacting="drag"] {
+  cursor: grabbing;
+  z-index: 20;
+  background: var(--desk-card-hover-bg);
+  border-color: var(--desk-card-hover-border);
+  backdrop-filter: blur(14px);
+}
+
+.desktop-widget[data-interacting="resize"] {
+  z-index: 20;
+  background: var(--desk-card-hover-bg);
+  border-color: var(--desk-accent);
+  backdrop-filter: blur(14px);
 }
 
 .bento-glass {
   background: var(--desk-bg);
-  border: 1px solid var(--desk-outer-ring);
-  box-shadow: var(--desk-shadow), inset 0 1px 0 var(--desk-rim);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid var(--desk-card-border);
+  box-shadow: var(--desk-card-shadow);
+  backdrop-filter: blur(var(--desk-blur)) saturate(155%);
+  -webkit-backdrop-filter: blur(var(--desk-blur)) saturate(155%);
   color: var(--desk-ink-primary);
 }
 
-.desktop-left-col {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+.desktop-stage[data-material="transparent"] .desktop-widget:hover {
+  background: var(--desk-card-hover-bg);
+  border-color: var(--desk-card-hover-border);
+  backdrop-filter: blur(12px);
 }
 
-/* Clock Card */
+.widget-resize-handle {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+
+.widget-resize-handle::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--desk-ink-primary);
+  border-bottom: 2px solid var(--desk-ink-primary);
+  border-radius: 0 0 3px 0;
+  opacity: 0.78;
+}
+
+.desktop-widget:hover .widget-resize-handle,
+.desktop-widget[data-interacting] .widget-resize-handle {
+  opacity: 1;
+}
+
+/* Clock Card — Scales fluidly with width & height */
 .clock-card {
-  border-radius: 28px;
-  padding: 22px 24px 20px;
+  padding: 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
 }
 
 .clock-time {
-  font-size: 56px;
+  font-size: clamp(32px, min(calc(var(--w, 292px) * 0.25), calc(var(--h, 132px) * 0.56)), 140px);
   font-weight: 300;
   letter-spacing: -0.04em;
-  line-height: 1.02;
+  line-height: 1.0;
   font-variant-numeric: tabular-nums;
   color: var(--desk-ink-primary);
+  text-shadow: var(--desk-text-shadow);
+  white-space: nowrap;
 }
 
 .clock-date {
-  font-size: 14px;
+  font-size: clamp(12px, calc(var(--w, 292px) * 0.055), 24px);
   font-weight: 500;
   color: var(--desk-ink-muted);
+  text-shadow: var(--desk-text-shadow);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Calendar Card */
 .calendar-card {
-  border-radius: 28px;
-  padding: 18px 20px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
+  overflow: hidden;
 }
 
 .cal-head {
@@ -99,12 +164,14 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .cal-month {
-  font-size: 15px;
+  font-size: clamp(13px, calc(var(--w, 292px) * 0.052), 20px);
   font-weight: 600;
   color: var(--desk-ink-primary);
+  text-shadow: var(--desk-text-shadow);
 }
 
 .cal-nav {
@@ -116,51 +183,58 @@ body {
 .cal-btn {
   appearance: none;
   border: 0;
-  background: var(--desk-well);
+  background: rgba(128, 128, 128, 0.22);
   color: var(--desk-ink-primary);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
-  height: 26px;
-  min-width: 26px;
-  padding: 0 8px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 7px;
   border-radius: 999px;
   cursor: pointer;
+  text-shadow: var(--desk-text-shadow);
   transition: background-color 140ms ease;
 }
 
 .cal-btn:hover {
-  background: var(--desk-well-hover);
+  background: rgba(128, 128, 128, 0.36);
 }
 
 .cal-grid {
+  flex: 1;
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 4px 2px;
+  grid-template-rows: auto repeat(6, 1fr);
+  gap: 2px;
   text-align: center;
+  align-items: center;
 }
 
 .cal-dow {
-  font-size: 11px;
+  font-size: clamp(10px, calc(var(--w, 292px) * 0.038), 14px);
   font-weight: 600;
   color: var(--desk-ink-muted);
-  padding-bottom: 4px;
+  text-shadow: var(--desk-text-shadow);
+  padding-bottom: 2px;
 }
 
 .cal-cell {
-  height: 30px;
+  height: 100%;
+  min-height: 24px;
   border-radius: 999px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12.5px;
+  font-size: clamp(11px, calc(var(--w, 292px) * 0.044), 17px);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--desk-ink-primary);
+  text-shadow: var(--desk-text-shadow);
 }
 
 .cal-cell[data-muted="true"] {
-  opacity: 0.34;
+  opacity: 0.40;
 }
 
 .cal-cell[data-weekend="true"]:not([data-today="true"]) {
@@ -171,53 +245,27 @@ body {
   background: var(--desk-accent);
   color: #FFFFFF;
   font-weight: 700;
-  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.38);
+  text-shadow: none;
+  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.44);
 }
 
-/* Large Folders Bento Grid */
-.folders-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  gap: 22px;
-  max-height: 100%;
-  overflow-y: auto;
-  padding: 2px 4px 12px;
-  scrollbar-width: none;
-}
-
-.folders-grid::-webkit-scrollbar {
-  display: none;
-}
-
+/* Large Folder Card — Pure transparent icons floating on wallpaper */
 .large-folder-card {
-  appearance: none;
-  font-family: inherit;
-  width: 178px;
-  border-radius: 28px;
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
-  cursor: pointer;
+  gap: 8px;
   text-align: left;
-  transition: transform 220ms var(--desk-ease), box-shadow 220ms ease;
-}
-
-.large-folder-card:hover {
-  transform: translateY(-4px) scale(1.02);
-}
-
-.large-folder-card:active {
-  transform: scale(0.985);
+  cursor: pointer;
 }
 
 .folder-preview-box {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  aspect-ratio: 1 / 1;
-  border-radius: 20px;
+  border-radius: 18px;
   background: var(--desk-well);
-  padding: 10px;
+  padding: 6px;
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   grid-template-rows: repeat(2, 1fr);
@@ -229,24 +277,23 @@ body {
 .folder-mini-cell {
   width: 100%;
   height: 100%;
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.42);
+  border-radius: 14px;
+  background: var(--desk-cell-bg);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: 6px;
-}
-
-.desktop-stage[data-dark="true"] .folder-mini-cell {
-  background: rgba(255, 255, 255, 0.08);
+  padding: 4px;
 }
 
 .folder-mini-cell img,
 .folder-mini-cell svg {
-  width: 40px;
-  height: 40px;
+  width: 82%;
+  height: 82%;
+  max-width: 72px;
+  max-height: 72px;
   object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.28));
 }
 
 .folder-meta {
@@ -254,69 +301,33 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 6px;
-  padding: 0 3px;
+  padding: 0 4px;
+  flex-shrink: 0;
 }
 
 .folder-title {
-  font-size: 14px;
+  font-size: clamp(12px, calc(var(--w, 178px) * 0.08), 18px);
   font-weight: 600;
   color: var(--desk-ink-primary);
+  text-shadow: var(--desk-text-shadow);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .folder-count {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--desk-ink-muted);
+  text-shadow: var(--desk-text-shadow);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-/* Bottom-Right Floating Action Pill */
-.desktop-fab-bar {
-  position: fixed;
-  right: 32px;
-  bottom: 24px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 999px;
-  opacity: 0.72;
-  transition: opacity 180ms ease, transform 180ms var(--desk-ease);
-}
-
-.desktop-fab-bar:hover {
-  opacity: 1;
-  transform: translateY(-2px);
-}
-
-.fab-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--desk-ink-primary);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 6px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.fab-btn:hover {
-  background: var(--desk-well-hover);
-}
-
-/* Expanded Folder Overlay Modal */
+/* Expanded Folder Overlay Modal (frosted readable sheet when clicked open) */
 .folder-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.24);
+  background: rgba(15, 23, 42, 0.28);
   backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
@@ -331,6 +342,7 @@ body {
   max-height: min(560px, 78vh);
   border-radius: 30px;
   background: var(--desk-modal-bg);
+  color: var(--desk-modal-ink);
   border: 1px solid var(--desk-outer-ring);
   box-shadow: 0 28px 64px rgba(15, 23, 42, 0.28), inset 0 1px 0 var(--desk-rim);
   padding: 20px 22px;
@@ -357,7 +369,7 @@ body {
 .modal-title {
   font-size: 19px;
   font-weight: 700;
-  color: var(--desk-ink-primary);
+  color: var(--desk-modal-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -365,7 +377,7 @@ body {
 
 .modal-subpath {
   font-size: 12px;
-  color: var(--desk-ink-muted);
+  color: var(--desk-modal-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -381,8 +393,8 @@ body {
 .modal-pill-btn {
   appearance: none;
   border: 1px solid var(--desk-outer-ring);
-  background: var(--desk-well);
-  color: var(--desk-ink-primary);
+  background: var(--desk-modal-well);
+  color: var(--desk-modal-ink);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -392,7 +404,7 @@ body {
 }
 
 .modal-pill-btn:hover {
-  background: var(--desk-well-hover);
+  background: var(--desk-modal-well-hover);
 }
 
 .modal-pill-danger {
@@ -402,8 +414,8 @@ body {
 .modal-search {
   width: 100%;
   border: 1px solid var(--desk-outer-ring);
-  background: var(--desk-well);
-  color: var(--desk-ink-primary);
+  background: var(--desk-modal-well);
+  color: var(--desk-modal-ink);
   font-family: inherit;
   font-size: 13px;
   padding: 9px 14px;
@@ -429,7 +441,7 @@ body {
   border: 0;
   background: transparent;
   font-family: inherit;
-  color: var(--desk-ink-primary);
+  color: var(--desk-modal-ink);
   border-radius: 18px;
   padding: 10px 8px;
   display: flex;
@@ -442,7 +454,7 @@ body {
 }
 
 .folder-entry-btn:hover {
-  background: var(--desk-well-hover);
+  background: var(--desk-modal-well-hover);
   transform: translateY(-2px);
 }
 
@@ -501,38 +513,7 @@ body {
   text-align: center;
   padding: 40px 12px;
   font-size: 13px;
-  color: var(--desk-ink-muted);
-}
-
-/* Create Folder / App Picker Sheet */
-.create-sheet {
-  width: min(440px, 90vw);
-}
-
-.create-options {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-}
-
-.create-card-btn {
-  appearance: none;
-  border: 1px solid var(--desk-outer-ring);
-  background: var(--desk-well);
-  color: var(--desk-ink-primary);
-  font-family: inherit;
-  border-radius: 18px;
-  padding: 16px 14px;
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.create-card-btn:hover {
-  background: var(--desk-well-hover);
-  border-color: var(--desk-accent);
+  color: var(--desk-modal-muted);
 }
 
 @keyframes fade-in {

@@ -9,7 +9,7 @@ import { bundleUi } from "../build.mjs";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(__dirname, "..", "src");
 
-test("bundleUi builds the 3 LuminaDesk surfaces (index, desktop, dock) without topbar or ES import/export syntax", () => {
+test("bundleUi builds all 4 LuminaDesk v2 surfaces (index, desktop, dock, settings) without topbar or ES syntax", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "luminadesk-build-"));
   try {
     const result = bundleUi(srcDir, tmpDir);
@@ -23,13 +23,16 @@ test("bundleUi builds the 3 LuminaDesk surfaces (index, desktop, dock) without t
       "dock.html",
       "dock.css",
       "dock.js",
+      "settings.html",
+      "settings.css",
+      "settings.js",
     ]) {
       assert.ok(result.files.includes(expected), `Missing bundle output: ${expected}`);
       assert.ok(fs.existsSync(path.join(tmpDir, expected)));
     }
     assert.ok(!result.files.includes("topbar.html"), "TopBar should be removed from bundle");
     assert.ok(!fs.existsSync(path.join(tmpDir, "topbar.html")));
-    for (const jsFile of ["index.js", "desktop.js", "dock.js"]) {
+    for (const jsFile of ["index.js", "desktop.js", "dock.js", "settings.js"]) {
       const js = fs.readFileSync(path.join(tmpDir, jsFile), "utf8");
       assert.ok(js.length > 500, `Empty bundle: ${jsFile}`);
       assert.doesNotMatch(js, /^\s*import\s+/m);
