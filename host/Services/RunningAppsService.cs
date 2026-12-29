@@ -433,22 +433,52 @@ public sealed class RunningAppsService : IDisposable
         return found;
     }
 
+    private static bool IsInternalTrayOrMessageWindow(string className, string title)
+    {
+        if (string.IsNullOrEmpty(className) && string.IsNullOrEmpty(title)) return false;
+        if (className.Contains("TrayIcon", StringComparison.OrdinalIgnoreCase) ||
+            className.Contains("MessageWindow", StringComparison.OrdinalIgnoreCase) ||
+            className.Equals("IME", StringComparison.OrdinalIgnoreCase) ||
+            className.StartsWith("MSCTFIME", StringComparison.OrdinalIgnoreCase) ||
+            className.Contains("Tooltip", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (title.Contains("TrayIconMessageWindow", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("Default IME", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("MSCTFIME UI", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return false;
+    }
+
+    public static bool IsIgnoredHiddenHelperWindow(string className, string title)
+    {
+        return IsInternalTrayOrMessageWindow(className, title);
+    }
+
     /// <summary>
-    /// Focuses an existing running window cleanly.
+    /// Focuses an existing running window cleanly WITHOUT blocking or deadlocking cross-process message queues.
     /// When <paramref name="allowLaunchNew"/> is false (used by Dynamic Island "Running Apps"),
     /// NEVER spawns duplicate instances of multi-instance apps — only wakes/focuses existing windows
     /// (plus single-instance tray-wake signal strictly for known single-instance tray apps like WeChat/QQ/NetEase).
     /// </summary>
     public bool ActivateApp(long? windowId, string? exePath, string? appUmid, bool allowLaunchNew = true)
     {
-        // 1. Direct HWND activation (strictly verify it is still alive & not our own window)
+        // 1. Direct HWND activation (strictly verify it is still alive, visible, and not an internal hidden message window)
         if (windowId.HasValue && windowId.Value != 0)
         {
             var hwnd = new IntPtr(windowId.Value);
             if (IsWindow(hwnd) && !_ownHwndsProvider().Contains(hwnd))
             {
-                ForceFocusWindow(hwnd);
-                return true;
+                var cls = GetWindowClassName(hwnd);
+                var ttl = GetWindowTitle(hwnd);
+                if (!IsInternalTrayOrMessageWindow(cls, ttl) && (IsWindowVisible(hwnd) || IsCloaked(hwnd)))
+                {
+                    ForceFocusWindow(hwnd);
+                    return true;
+                }
             }
         }
 
@@ -465,7 +495,9 @@ public sealed class RunningAppsService : IDisposable
 
         var targetKey = ProcessFilter.NormalizeExeKey(resolvedPath);
 
-        // 2. Smart 3-tier existing window lookup (Visible -> Cloaked/Minimized -> Hidden Tray Main Window)
+        // 2. Smart existing window lookup (Tier 1 Visible/Minimized -> Tier 2 Cloaked).
+        // NEVER forcibly unhide arbitrary hidden (vis=False) windows of Qt/Electron tray apps
+        // (such as Weixin's Qt51514WxTrayIconMessageWindowClass), which exposes frozen dead windows!
         if (!string.IsNullOrEmpty(targetKey))
         {
             var existingWin = FindBestWindowByExeKey(targetKey);
@@ -477,7 +509,7 @@ public sealed class RunningAppsService : IDisposable
         }
 
         // 3. When invoked from "Running Apps" (allowLaunchNew == false), ONLY send a single-instance
-        // tray wake-up call for verified single-instance tray apps whose tray UI cannot be unhidden via HWND alone.
+        // tray wake-up call for verified single-instance tray apps whose tray UI wakes itself via IPC.
         bool canStartProcess = allowLaunchNew || IsSingleInstanceTrayWakeExe(targetKey);
         if (canStartProcess)
         {
@@ -577,7 +609,7 @@ public sealed class RunningAppsService : IDisposable
         {
             try
             {
-                var p = TryGetProcessPath(proc.Id);
+                var p = GetCachedProcessPath(proc.Id);
                 if (ProcessFilter.NormalizeExeKey(p).Equals(targetExeKey, StringComparison.OrdinalIgnoreCase))
                 {
                     return ActivateApp(null, p, null, allowLaunchNew: false);
@@ -599,8 +631,9 @@ public sealed class RunningAppsService : IDisposable
     /// Searches for the best existing window belonging to <paramref name="targetExeKey"/>:
     /// Tier 1: Visible, non-cloaked app window (including minimized taskbar windows).
     /// Tier 2: Cloaked (virtual desktop) titled app window.
-    /// Tier 3: Hidden tray-minimized main GUI window (non-toolwindow with title & real style).
-    /// For explorer.exe, strictly matches CabinetWClass File Explorer windows (never Progman/Shell_TrayWnd).
+    /// Hidden (vis=False) tray/helper windows are intentionally skipped to prevent exposing dead
+    /// Qt/Electron message windows (e.g. Weixin's WxTrayIconMessageWindow); single-instance tray apps
+    /// are cleanly woken via their own executable IPC instead.
     /// </summary>
     private IntPtr FindBestWindowByExeKey(string targetExeKey)
     {
@@ -609,21 +642,17 @@ public sealed class RunningAppsService : IDisposable
 
         IntPtr tier1Visible = IntPtr.Zero;
         IntPtr tier2Cloaked = IntPtr.Zero;
-        IntPtr tier3HiddenGui = IntPtr.Zero;
 
         EnumWindows((hwnd, _) =>
         {
             if (ownHwnds.Contains(hwnd)) return true;
 
-            if (isExplorer)
-            {
-                var cls = GetWindowClassName(hwnd);
-                if (!cls.Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase)) return true;
-            }
+            var cls = GetWindowClassName(hwnd);
+            if (isExplorer && !cls.Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase)) return true;
 
             GetWindowThreadProcessId(hwnd, out var pid);
             if (pid == 0) return true;
-            var p = TryGetProcessPath((int)pid);
+            var p = GetCachedProcessPath((int)pid);
             if (!ProcessFilter.NormalizeExeKey(p).Equals(targetExeKey, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -634,6 +663,7 @@ public sealed class RunningAppsService : IDisposable
             bool hasUnflaggedOwner = GetWindow(hwnd, GW_OWNER) != IntPtr.Zero && (exStyle & WS_EX_APPWINDOW) == 0;
             var title = GetWindowTitle(hwnd);
             if (isTool || hasUnflaggedOwner || string.IsNullOrWhiteSpace(title)) return true;
+            if (IsInternalTrayOrMessageWindow(cls, title)) return true;
 
             bool visible = IsWindowVisible(hwnd);
             bool cloaked = IsCloaked(hwnd);
@@ -647,74 +677,62 @@ public sealed class RunningAppsService : IDisposable
             {
                 tier2Cloaked = hwnd;
             }
-            else if (!visible && tier3HiddenGui == IntPtr.Zero)
-            {
-                // Verify the hidden window actually looks like a real top-level application window (not a 0x0 message window)
-                var style = GetWindowLong(hwnd, GWL_STYLE);
-                if ((style & (WS_CAPTION | WS_THICKFRAME | WS_SYSMENU)) != 0 ||
-                    (GetWindowRect(hwnd, out var r) && (r.Right - r.Left) >= 160 && (r.Bottom - r.Top) >= 120))
-                {
-                    tier3HiddenGui = hwnd;
-                }
-            }
             return true;
         }, IntPtr.Zero);
 
-        if (tier1Visible != IntPtr.Zero) return tier1Visible;
-        if (tier2Cloaked != IntPtr.Zero) return tier2Cloaked;
-        return tier3HiddenGui;
+        return tier1Visible != IntPtr.Zero ? tier1Visible : tier2Cloaked;
     }
 
+    /// <summary>
+    /// Non-blocking cross-process focus helper: uses ShowWindowAsync + AllowSetForegroundWindow
+    /// instead of synchronous ShowWindow / AttachThreadInput so activating Qt/Electron apps
+    /// (WeChat, QQ, Steam, etc.) can NEVER deadlock LuminaDesk or the target app's UI thread.
+    /// </summary>
     public static void ForceFocusWindow(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
 
-        if (IsIconic(hwnd))
-        {
-            ShowWindow(hwnd, SW_RESTORE);
-        }
-        else if (!IsWindowVisible(hwnd))
-        {
-            ShowWindow(hwnd, SW_SHOW);
-            ShowWindow(hwnd, SW_RESTORE);
-        }
-        else
-        {
-            ShowWindow(hwnd, SW_SHOW);
-        }
+        GetWindowThreadProcessId(hwnd, out var targetPid);
+        var curPid = (uint)Environment.ProcessId;
 
-        var fg = GetForegroundWindow();
-        var fgThread = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
-        var targetThread = GetWindowThreadProcessId(hwnd, out _);
-        var curThread = GetCurrentThreadId();
-        bool attachedFg = false;
-        bool attachedTarget = false;
-
-        if (fgThread != 0 && fgThread != curThread)
+        if (targetPid == curPid)
         {
-            attachedFg = AttachThreadInput(curThread, fgThread, true);
-        }
-        if (targetThread != 0 && targetThread != curThread && targetThread != fgThread)
-        {
-            attachedTarget = AttachThreadInput(curThread, targetThread, true);
-        }
-
-        try
-        {
+            // Same-process LuminaDesk surface: safe to show & foreground directly without AttachThreadInput.
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            else ShowWindow(hwnd, SW_SHOW);
             BringWindowToTop(hwnd);
             if (!SetForegroundWindow(hwnd))
             {
-                // Tap Alt once to satisfy Windows foreground lock, then retry SetForegroundWindow cleanly
                 keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
                 keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
                 BringWindowToTop(hwnd);
                 SetForegroundWindow(hwnd);
             }
+            return;
         }
-        finally
+
+        // Cross-process activation: strictly asynchronous so a busy target window can NEVER hang us.
+        if (IsIconic(hwnd))
         {
-            if (attachedTarget) AttachThreadInput(curThread, targetThread, false);
-            if (attachedFg) AttachThreadInput(curThread, fgThread, false);
+            ShowWindowAsync(hwnd, SW_RESTORE);
+        }
+        else if (!IsWindowVisible(hwnd))
+        {
+            ShowWindowAsync(hwnd, SW_SHOW);
+        }
+
+        if (targetPid != 0)
+        {
+            AllowSetForegroundWindow(targetPid);
+        }
+
+        if (!SetForegroundWindow(hwnd))
+        {
+            // Gentle single Alt release unlocks Windows foreground transfer without coupling thread queues.
+            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
+            AllowSetForegroundWindow(targetPid);
+            SetForegroundWindow(hwnd);
         }
     }
 
@@ -813,14 +831,13 @@ public sealed class RunningAppsService : IDisposable
     [DllImport("user32.dll")] private static extern int GetWindowTextLength(IntPtr hWnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint dwProcessId);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr hObject);

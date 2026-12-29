@@ -51,6 +51,10 @@ public sealed class StateHub : ApplicationContext
     private long _dockLastHoverTick;
     private int _edgeTickCount;
     private bool _lastDesktopOccluded;
+    private volatile bool _isNativeFileDragging;
+    private string? _dragHoverDockKey;
+    private long _dragHoverDockStartTick;
+    private bool _dragHoverDockTriggered;
     private bool _disposing;
 
     public StateHub()
@@ -528,9 +532,8 @@ public sealed class StateHub : ApplicationContext
                 var umid = payload["appUmid"]?.GetValue<string>();
                 // Dynamic Island "Running Apps" passes allowLaunchNew=false so it NEVER spawns a new duplicate app!
                 bool allowLaunchNew = ReadBool(payload, "allowLaunchNew", sender != _islandForm);
-                bool ok = false;
-                RunOnUiSync(() => ok = _runningAppsService.ActivateApp(winId, exePath, umid, allowLaunchNew));
-                return ok;
+                // Run strictly off the UI thread so slow/tray-waking apps (WeChat/QQ/Steam) can NEVER freeze LuminaDesk!
+                return await Task.Run(() => _runningAppsService.ActivateApp(winId, exePath, umid, allowLaunchNew));
             }
 
             case "app.close":
@@ -543,16 +546,16 @@ public sealed class StateHub : ApplicationContext
                 }
                 var exePath = payload["exePath"]?.GetValue<string>();
                 bool force = ReadBool(payload, "force", false);
-                return _runningAppsService.CloseApp(winId, exePath, force);
+                return await Task.Run(() => _runningAppsService.CloseApp(winId, exePath, force));
             }
 
             case "notification.activate":
             {
-                return _runningAppsService.ActivateNotification(
-                    payload["rawAppUmid"]?.GetValue<string>(),
-                    payload["rawLaunchArgs"]?.GetValue<string>(),
-                    payload["rawActivationType"]?.GetValue<string>(),
-                    payload["sourceHint"]?.GetValue<string>());
+                var rawUmid = payload["rawAppUmid"]?.GetValue<string>();
+                var rawArgs = payload["rawLaunchArgs"]?.GetValue<string>();
+                var rawType = payload["rawActivationType"]?.GetValue<string>();
+                var hint = payload["sourceHint"]?.GetValue<string>();
+                return await Task.Run(() => _runningAppsService.ActivateNotification(rawUmid, rawArgs, rawType, hint));
             }
 
             case "media.control":
@@ -624,6 +627,56 @@ public sealed class StateHub : ApplicationContext
             case "desktop.openPath":
             {
                 return _desktopFolderService.OpenPath(payload["path"]?.GetValue<string>());
+            }
+
+            case "desktop.startFileDrag":
+            {
+                var path = payload["path"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(path)) return false;
+                // BeginInvoke keeps WebView2's RPC message loop unblocked while Windows OLE DoDragDrop runs!
+                RunOnUi(() =>
+                {
+                    _desktopForm.StartNativeFileDrag(path, dragging =>
+                    {
+                        _isNativeFileDragging = dragging;
+                        if (!dragging)
+                        {
+                            _dragHoverDockKey = null;
+                            _dragHoverDockTriggered = false;
+                            _desktopForm.PostEvent("desktop.fileDragEnded", new { });
+                        }
+                    });
+                });
+                return true;
+            }
+
+            case "desktop.copyFileToClipboard":
+            {
+                var path = payload["path"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(path)) return false;
+                bool ok = false;
+                RunOnUiSync(() => ok = _desktopForm.CopyFileToClipboard(path));
+                return ok;
+            }
+
+            case "desktop.revealInExplorer":
+            {
+                var path = payload["path"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(path) || (!File.Exists(path) && !Directory.Exists(path))) return false;
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"/select,\"{path.Replace("\"", "")}\"",
+                        UseShellExecute = true,
+                    });
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
             }
 
             case "desktop.createItem":
@@ -1211,26 +1264,67 @@ public sealed class StateHub : ApplicationContext
         var b = screen.Bounds;
         long now = Environment.TickCount64;
 
-        // Bottom Dock auto-hide
-        if (GetModuleBool("dock", true) && GetModuleBool("autoHideDock", true))
+        // Bottom Dock auto-hide + macOS-style spring-loading when dragging files over Dock icons
+        if (GetModuleBool("dock", true))
         {
-            if (_dockForm.HasOpenPopover)
+            if (GetModuleBool("autoHideDock", true))
             {
-                _dockLastHoverTick = now;
-                return;
-            }
-            float dpiScale = _dockForm.DeviceDpi / 96f;
-            int triggerZone = (int)Math.Round(6 * dpiScale);
-            int keepZone = (int)Math.Round(108 * dpiScale);
+                if (_dockForm.HasOpenPopover)
+                {
+                    _dockLastHoverTick = now;
+                    return;
+                }
+                float dpiScale = _dockForm.DeviceDpi / 96f;
+                int triggerZone = (int)Math.Round((_isNativeFileDragging ? 88 : 6) * dpiScale);
+                int keepZone = (int)Math.Round(116 * dpiScale);
 
-            if (pt.Y >= b.Bottom - triggerZone || (_dockForm.Visible && pt.Y >= b.Bottom - keepZone))
-            {
-                _dockLastHoverTick = now;
-                _dockForm.SetDockVisible(true, _latestDockItems.Count);
+                if (pt.Y >= b.Bottom - triggerZone || (_dockForm.Visible && pt.Y >= b.Bottom - keepZone))
+                {
+                    _dockLastHoverTick = now;
+                    _dockForm.SetDockVisible(true, _latestDockItems.Count);
+                }
+                else if (_dockForm.Visible && now - _dockLastHoverTick > 450)
+                {
+                    _dockForm.SetDockVisible(false, _latestDockItems.Count);
+                }
             }
-            else if (_dockForm.Visible && now - _dockLastHoverTick > 450)
+
+            if (_isNativeFileDragging && _dockForm.Visible)
             {
-                _dockForm.SetDockVisible(false, _latestDockItems.Count);
+                bool showStart = GetModuleBool("showDockStart", true);
+                int pinnedCount = _latestDockItems.Count(i => i.Pinned);
+                int hitIdx = DockForm.HitTestDockItemIndex(
+                    pt.X,
+                    pt.Y,
+                    _dockForm.Bounds,
+                    _dockForm.DeviceDpi / 96f,
+                    showStart,
+                    pinnedCount,
+                    _latestDockItems.Count);
+
+                if (hitIdx >= 0 && hitIdx < _latestDockItems.Count)
+                {
+                    var item = _latestDockItems[hitIdx];
+                    var key = item.ExeKey + "|" + item.TargetPath;
+                    if (_dragHoverDockKey != key)
+                    {
+                        _dragHoverDockKey = key;
+                        _dragHoverDockStartTick = now;
+                        _dragHoverDockTriggered = false;
+                    }
+                    else if (!_dragHoverDockTriggered && now - _dragHoverDockStartTick >= 420)
+                    {
+                        _dragHoverDockTriggered = true;
+                        var winId = item.WindowId;
+                        var targetPath = item.TargetPath;
+                        _ = Task.Run(() => _runningAppsService.ActivateApp(winId, targetPath, null, allowLaunchNew: true));
+                    }
+                }
+                else
+                {
+                    _dragHoverDockKey = null;
+                    _dragHoverDockTriggered = false;
+                }
             }
         }
     }

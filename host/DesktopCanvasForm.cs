@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Runtime.InteropServices;
 
 namespace LuminaDesk;
@@ -32,6 +33,65 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         if (active)
         {
             Services.RunningAppsService.ForceFocusWindow(Handle);
+        }
+    }
+
+    /// <summary>
+    /// Starts a genuine Windows OLE CF_HDROP (FileDrop) drag-and-drop session from the desktop canvas
+    /// so files can be dragged directly onto WeChat, QQ, browsers, Explorer, or any Windows app.
+    /// Uses Copy | Link (never Move) so sending a file never deletes the user's original desktop file.
+    /// </summary>
+    public bool StartNativeFileDrag(string fullPath, Action<bool>? onDragStateChanged = null)
+    {
+        if (IsDisposed || !IsHandleCreated || string.IsNullOrWhiteSpace(fullPath)) return false;
+        if (!File.Exists(fullPath) && !Directory.Exists(fullPath)) return false;
+        if ((GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0) return false;
+
+        try
+        {
+            ReleaseCapture();
+            var focused = GetFocus();
+            if (focused != IntPtr.Zero)
+            {
+                PostMessage(focused, WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
+            }
+
+            var dataObj = new DataObject();
+            var files = new StringCollection { fullPath };
+            dataObj.SetFileDropList(files);
+            dataObj.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Copy)));
+
+            onDragStateChanged?.Invoke(true);
+            try
+            {
+                DoDragDrop(dataObj, DragDropEffects.Copy | DragDropEffects.Link);
+            }
+            finally
+            {
+                onDragStateChanged?.Invoke(false);
+            }
+            return true;
+        }
+        catch
+        {
+            onDragStateChanged?.Invoke(false);
+            return false;
+        }
+    }
+
+    public bool CopyFileToClipboard(string fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return false;
+        if (!File.Exists(fullPath) && !Directory.Exists(fullPath)) return false;
+        try
+        {
+            var files = new StringCollection { fullPath };
+            Clipboard.SetFileDropList(files);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -222,6 +282,8 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WM_MOUSEACTIVATE = 0x0021;
     private const int MA_NOACTIVATE = 3;
+    private const int WM_CANCELMODE = 0x001F;
+    private const int VK_LBUTTON = 0x01;
     private const int WM_WINDOWPOSCHANGING = 0x0046;
     private const int WM_SYSCOMMAND = 0x0112;
     private const int WM_DISPLAYCHANGE = 0x007E;
@@ -255,4 +317,8 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 }

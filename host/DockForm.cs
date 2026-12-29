@@ -116,6 +116,70 @@ public sealed class DockForm : WebSurfaceForm
         }
     }
 
+    /// <summary>
+    /// Computes which Dock item index lies beneath physical cursor coordinate (cursorX, cursorY)
+    /// for macOS-style spring-loading while dragging files over the Dock.
+    /// Returns -1 when outside the Dock pill or over the Start Orb / divider.
+    /// </summary>
+    public static int HitTestDockItemIndex(
+        int cursorX,
+        int cursorY,
+        System.Drawing.Rectangle dockBounds,
+        float dpiScale,
+        bool showStartOrb,
+        int pinnedCount,
+        int totalItemCount)
+    {
+        if (totalItemCount <= 0 || dpiScale <= 0) return -1;
+        if (!dockBounds.Contains(cursorX, cursorY)) return -1;
+
+        float logicalYFromBottom = (dockBounds.Bottom - cursorY) / dpiScale;
+        if (logicalYFromBottom < 4f || logicalYFromBottom > 84f) return -1;
+
+        bool hasRunningExtra = totalItemCount > pinnedCount;
+        bool hasStartDiv = showStartOrb && totalItemCount > 0;
+        bool hasMidDiv = pinnedCount > 0 && hasRunningExtra;
+
+        // Exact logical metrics from dock.css: padding 11px, item 48px, gap 8px, divider 5px (1px + 4px margin)
+        const float padX = 11f;
+        const float itemW = 48f;
+        const float gap = 8f;
+        const float divW = 5f;
+
+        float pillW = padX * 2f;
+        int slotCount = (showStartOrb ? 1 : 0) + totalItemCount;
+        pillW += slotCount * itemW + Math.Max(0, slotCount - 1) * gap;
+        if (hasStartDiv) pillW += divW + gap;
+        if (hasMidDiv) pillW += divW + gap;
+
+        float centerLogicalX = dockBounds.Left / dpiScale + (dockBounds.Width / dpiScale) * 0.5f;
+        float pillLeft = centerLogicalX - pillW * 0.5f;
+        float relX = cursorX / dpiScale - pillLeft - padX;
+        if (relX < 0f || relX > pillW - padX * 2f) return -1;
+
+        float cur = 0f;
+        if (showStartOrb)
+        {
+            if (relX < cur + itemW) return -1; // Start Orb
+            cur += itemW + gap;
+            if (hasStartDiv) cur += divW + gap;
+        }
+
+        for (int i = 0; i < totalItemCount; i++)
+        {
+            if (hasMidDiv && i == pinnedCount)
+            {
+                cur += divW + gap;
+            }
+            if (relX >= cur - 2f && relX <= cur + itemW + 2f)
+            {
+                return i;
+            }
+            cur += itemW + gap;
+        }
+        return -1;
+    }
+
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == WM_ACTIVATE)

@@ -159,6 +159,7 @@ export async function bootDesktopCanvas() {
     calYear: new Date().getFullYear(),
     calMonth: new Date().getMonth(),
     ctxMenu: null, // { x, y }
+    fileCtxMenu: null, // { x, y, path, name, isDir }
     createModal: null, // { kind: "folder"|"docx"|"txt"|"xlsx"|"pptx", targetDir: string|null, draftName: string }
     toastText: "",
   };
@@ -720,6 +721,7 @@ export async function bootDesktopCanvas() {
   function buildFolderEntriesHtml(folder, locale) {
     const q = state.searchQuery.trim().toLowerCase();
     const isEditableAppGroup = folder.kind === "apps" || folder.kind === "fav-apps";
+    const isRealFilesystem = !isEditableAppGroup && folder.kind !== "all-apps";
     const rawItems = isEditableAppGroup
       ? (folder.apps || []).map((a) => ({
           name: a.name,
@@ -732,15 +734,21 @@ export async function bootDesktopCanvas() {
     if (items.length === 0) {
       return `<div class="modal-empty">${esc(t(locale, "desktopEmptyFolder"))}</div>`;
     }
+    const dragTip = isRealFilesystem ? t(locale, "desktopFileDragTip") : "";
     return items
       .map(
         (entry, idx) => `
           <button
             type="button"
             class="folder-entry-btn"
+            draggable="false"
             data-act="${entry.isDirectory ? "enter-subdir" : "open-entry"}"
             data-path="${esc(entry.fullPath)}"
+            data-name="${esc(entry.name)}"
+            data-isdir="${entry.isDirectory ? "true" : "false"}"
+            data-draggable-file="${isRealFilesystem ? "true" : "false"}"
             data-index="${idx}"
+            ${dragTip ? `title="${esc(dragTip)}"` : ""}
           >
             ${isEditableAppGroup ? `<span class="entry-remove-dot" data-act="remove-app-from-group" data-path="${esc(entry.fullPath)}">×</span>` : ""}
             <div class="entry-icon-wrap">${renderEntryIcon(entry)}</div>
@@ -823,10 +831,11 @@ export async function bootDesktopCanvas() {
 
     const isDir = folder.kind === "directory";
     const isEditableAppGroup = folder.kind === "apps" || folder.kind === "fav-apps";
+    const isRealFilesystem = !isEditableAppGroup && folder.kind !== "all-apps";
     const canGoUp = Boolean(state.currentSubPath && (!isDir || state.currentSubPath !== folder.path));
 
     return `
-      <div class="folder-backdrop" data-act="close-modals">
+      <div id="folder-backdrop" class="folder-backdrop" data-act="close-modals">
         <div class="folder-modal" data-stop="true">
           <div class="modal-header">
             <div class="modal-title-group">
@@ -849,6 +858,7 @@ export async function bootDesktopCanvas() {
             </div>
           </div>
           <input id="folder-search-input" type="text" class="modal-search" value="${esc(state.searchQuery)}" placeholder="${esc(t(locale, "desktopSearchFiles"))}" />
+          ${isRealFilesystem ? `<div class="modal-drag-hint">✦ ${esc(t(locale, "desktopFileDragBar"))}</div>` : ""}
           <div id="modal-items-grid" class="modal-items-grid">
             ${buildFolderEntriesHtml(folder, locale)}
           </div>
@@ -918,6 +928,33 @@ export async function bootDesktopCanvas() {
     `;
   }
 
+  function renderFileContextMenuHtml() {
+    if (!state.fileCtxMenu) return "";
+    const locale = getLocale();
+    const { w, h } = getViewport();
+    const menuW = 248;
+    const menuH = 148;
+    const left = Math.max(12, Math.min(w - menuW - 12, state.fileCtxMenu.x));
+    const top = Math.max(48, Math.min(h - menuH - 12, state.fileCtxMenu.y));
+    return `
+      <div class="desk-ctx-menu desk-file-ctx-menu" data-stop="true" style="left:${left}px;top:${top}px;width:${menuW}px;">
+        <div class="desk-ctx-label" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(state.fileCtxMenu.name)}</div>
+        <button type="button" class="desk-ctx-item" data-act="file-ctx-copy">
+          <span class="desk-ctx-ico">📋</span>
+          <span>${esc(t(locale, "desktopFileCopyAction"))}</span>
+        </button>
+        <button type="button" class="desk-ctx-item" data-act="file-ctx-open">
+          <span class="desk-ctx-ico">↗</span>
+          <span>${esc(t(locale, "desktopFileOpenAction"))}</span>
+        </button>
+        <button type="button" class="desk-ctx-item" data-act="file-ctx-reveal">
+          <span class="desk-ctx-ico">📂</span>
+          <span>${esc(t(locale, "desktopFileRevealAction"))}</span>
+        </button>
+      </div>
+    `;
+  }
+
   function renderToastHtml() {
     if (!state.toastText) return "";
     return `<div class="desk-toast" role="status">${esc(state.toastText)}</div>`;
@@ -944,6 +981,7 @@ export async function bootDesktopCanvas() {
       ${renderFolderCardsHtml()}
       ${renderExpandedModalHtml()}
       ${renderContextMenuHtml()}
+      ${renderFileContextMenuHtml()}
       ${renderToastHtml()}
     `;
   }
@@ -970,6 +1008,9 @@ export async function bootDesktopCanvas() {
         } else if (msg.event === "desktop.visibilityChanged" && msg.payload) {
           state.isDesktopOccluded = msg.payload.visible === false;
           syncFilmstripLayer();
+        } else if (msg.event === "desktop.fileDragEnded") {
+          const bd = document.getElementById("folder-backdrop");
+          if (bd) delete bd.dataset.dragging;
         } else if (msg.event === "desktop.previewsReady" && msg.payload && typeof msg.payload === "object") {
           state.folderPreviews = { ...state.folderPreviews, ...msg.payload };
           if (!state.openFolderId && !state.eventModalOpen) render();
@@ -1075,12 +1116,39 @@ export async function bootDesktopCanvas() {
   }
 
   let activeInteraction = null;
+  let fileDragCand = null;
+
+  rootEl.addEventListener("dragstart", (ev) => {
+    if (ev.target.closest(".folder-entry-btn")) {
+      ev.preventDefault();
+    }
+  });
 
   rootEl.addEventListener("pointerdown", (ev) => {
     if (state.ctxMenu && !ev.target.closest(".desk-ctx-menu")) {
       state.ctxMenu = null;
       render();
     }
+    if (state.fileCtxMenu && !ev.target.closest(".desk-file-ctx-menu")) {
+      state.fileCtxMenu = null;
+      render();
+    }
+
+    // Native Windows OLE file drag-and-drop initiation inside folder modals
+    if (ev.button === 0 && state.openFolderId && !state.appPickerOpen) {
+      const entryBtn = ev.target.closest('.folder-entry-btn[data-draggable-file="true"]');
+      if (entryBtn && entryBtn.dataset.path) {
+        fileDragCand = {
+          pointerId: ev.pointerId,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          path: entryBtn.dataset.path,
+          name: entryBtn.dataset.name || "",
+        };
+        return;
+      }
+    }
+
     if (ev.button !== 0 || state.openFolderId || state.eventModalOpen || state.createModal || state.config?.desktop?.locked) return;
     if (ev.target.closest(".cal-btn, .cal-cell, .cal-event-del, .fav-app-tile, .desk-ctx-menu")) return;
 
@@ -1123,6 +1191,23 @@ export async function bootDesktopCanvas() {
   });
 
   rootEl.addEventListener("pointermove", (ev) => {
+    if (fileDragCand && ev.pointerId === fileDragCand.pointerId) {
+      if ((ev.buttons & 1) === 0) {
+        fileDragCand = null;
+        return;
+      }
+      const dist = Math.hypot(ev.clientX - fileDragCand.startX, ev.clientY - fileDragCand.startY);
+      if (dist >= 6) {
+        const cand = fileDragCand;
+        fileDragCand = null;
+        suppressNextClickUntil = Date.now() + 550;
+        const bd = document.getElementById("folder-backdrop");
+        if (bd) bd.dataset.dragging = "true";
+        sendHost("desktop.startFileDrag", { path: cand.path });
+      }
+      return;
+    }
+
     if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
     const dx = ev.clientX - activeInteraction.startX;
     const dy = ev.clientY - activeInteraction.startY;
@@ -1148,6 +1233,9 @@ export async function bootDesktopCanvas() {
   });
 
   function finishInteraction(ev) {
+    if (fileDragCand && ev.pointerId === fileDragCand.pointerId) {
+      fileDragCand = null;
+    }
     if (!activeInteraction || ev.pointerId !== activeInteraction.pointerId) return;
     const done = activeInteraction;
     activeInteraction = null;
@@ -1167,6 +1255,21 @@ export async function bootDesktopCanvas() {
   rootEl.addEventListener("pointercancel", finishInteraction);
 
   rootEl.addEventListener("contextmenu", (ev) => {
+    if (state.openFolderId && !state.appPickerOpen && !state.createModal) {
+      const entryBtn = ev.target.closest('.folder-entry-btn[data-draggable-file="true"]');
+      if (entryBtn && entryBtn.dataset.path) {
+        ev.preventDefault();
+        state.fileCtxMenu = {
+          x: Math.round(ev.clientX),
+          y: Math.round(ev.clientY),
+          path: entryBtn.dataset.path,
+          name: entryBtn.dataset.name || "",
+          isDir: entryBtn.dataset.isdir === "true",
+        };
+        render();
+      }
+      return;
+    }
     if (state.openFolderId || state.eventModalOpen || state.createModal) return;
     ev.preventDefault();
     state.ctxMenu = { x: Math.round(ev.clientX), y: Math.round(ev.clientY) };
@@ -1220,6 +1323,11 @@ export async function bootDesktopCanvas() {
     const stopEl = ev.target.closest("[data-stop]");
     const actEl = ev.target.closest("[data-act]");
     if (!actEl) {
+      if (state.fileCtxMenu) {
+        state.fileCtxMenu = null;
+        render();
+        return;
+      }
       if (state.ctxMenu) {
         state.ctxMenu = null;
         render();
@@ -1228,6 +1336,33 @@ export async function bootDesktopCanvas() {
     }
     const act = actEl.dataset.act;
     if ((act === "close-modals" || act === "close-create-modal") && stopEl && actEl !== ev.target) return;
+
+    if (act === "file-ctx-copy" && state.fileCtxMenu) {
+      ev.stopPropagation();
+      const target = state.fileCtxMenu;
+      state.fileCtxMenu = null;
+      const ok = await sendHost("desktop.copyFileToClipboard", { path: target.path });
+      if (ok) showToast(t(getLocale(), "desktopFileCopiedToast"));
+      else render();
+      return;
+    } else if (act === "file-ctx-open" && state.fileCtxMenu) {
+      ev.stopPropagation();
+      const target = state.fileCtxMenu;
+      state.fileCtxMenu = null;
+      if (target.isDir) await openDirectoryPath(target.path);
+      else {
+        sendHost("desktop.openPath", { path: target.path });
+        render();
+      }
+      return;
+    } else if (act === "file-ctx-reveal" && state.fileCtxMenu) {
+      ev.stopPropagation();
+      const target = state.fileCtxMenu;
+      state.fileCtxMenu = null;
+      sendHost("desktop.revealInExplorer", { path: target.path });
+      render();
+      return;
+    }
 
     if (act === "ctx-new-item") {
       ev.stopPropagation();
@@ -1416,6 +1551,7 @@ export async function bootDesktopCanvas() {
       state.openFolderId = null;
       state.eventModalOpen = false;
       state.appPickerOpen = false;
+      state.fileCtxMenu = null;
       state.searchQuery = "";
       syncModalFocus();
       render();
@@ -1463,6 +1599,11 @@ export async function bootDesktopCanvas() {
       if (state.createModal) {
         state.createModal = null;
         syncModalFocus();
+        render();
+        return;
+      }
+      if (state.fileCtxMenu) {
+        state.fileCtxMenu = null;
         render();
         return;
       }

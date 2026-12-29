@@ -193,6 +193,30 @@ public class CoreServicesTests
     }
 
     [Fact]
+    public void RunningAppsService_FiltersInternalTrayAndMessageWindowsLikeWeChatTrayMessage()
+    {
+        Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("Qt51514WxTrayIconMessageWindowClass", "WxTrayIconMessageWindow"));
+        Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("IME", "Default IME"));
+        Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("MSCTFIME UI", "MSCTFIME UI"));
+        Assert.False(RunningAppsService.IsIgnoredHiddenHelperWindow("Qt51514QWindowIcon", "微信"));
+        Assert.False(RunningAppsService.IsIgnoredHiddenHelperWindow("Chrome_WidgetWin_1", "QQ"));
+    }
+
+    [Fact]
+    public void DockForm_HitTestDockItemIndexResolvesPinnedAndRunningSlotsAccurately()
+    {
+        var bounds = new System.Drawing.Rectangle(600, 952, 600, 128);
+        // 1 Start Orb + 2 pinned + 1 running extra at 1.0x DPI
+        // Center = 900, pillW = 22 + 4*48 + 3*8 + 2*(5+8) = 264 -> pillLeft = 768, contentStart = 779
+        // Start Orb: [779..827], div: [835..848], item 0: [848..896], item 1: [904..952], div: [960..973], item 2: [973..1021]
+        Assert.Equal(-1, DockForm.HitTestDockItemIndex(800, 1040, bounds, 1.0f, true, 2, 3));
+        Assert.Equal(0, DockForm.HitTestDockItemIndex(870, 1040, bounds, 1.0f, true, 2, 3));
+        Assert.Equal(1, DockForm.HitTestDockItemIndex(928, 1040, bounds, 1.0f, true, 2, 3));
+        Assert.Equal(2, DockForm.HitTestDockItemIndex(995, 1040, bounds, 1.0f, true, 2, 3));
+        Assert.Equal(-1, DockForm.HitTestDockItemIndex(870, 960, bounds, 1.0f, true, 2, 3)); // Above pill
+    }
+
+    [Fact]
     public void DesktopFolderService_CreatesValidFolderOfficeAndTextFilesWithDeduplication()
     {
         var tmp = Path.Combine(Path.GetTempPath(), "luminadesk-create-" + Guid.NewGuid().ToString("N"));
