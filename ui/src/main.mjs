@@ -87,6 +87,9 @@ export async function bootLuminaIsland() {
       store.closeDrawer();
       setTimeout(() => bridge.activateApp(item), 25);
     },
+    onCloseApp: (item, force = false) => {
+      bridge.closeApp(item, force);
+    },
     onTogglePinRunning: (item) => {
       store.togglePinRunningApp(item);
       recomputeRunningApps();

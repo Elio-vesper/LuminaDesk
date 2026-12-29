@@ -246,6 +246,13 @@ html, body {
   max-width: 96vw;
 }
 
+.dock-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .dock-item {
   appearance: none;
   border: 0;
@@ -262,6 +269,7 @@ html, body {
   transition: transform 200ms cubic-bezier(0.22, 1.28, 0.36, 1);
 }
 
+.dock-slot:hover .dock-item,
 .dock-item:hover {
   transform: translateY(-9px) scale(1.18);
   z-index: 4;
@@ -269,6 +277,169 @@ html, body {
 
 .dock-item:active {
   transform: translateY(-4px) scale(1.06);
+}
+
+/* One-click Left-Click Close Badge on hover for running Dock apps */
+.dock-close-badge {
+  appearance: none;
+  position: absolute;
+  top: -12px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  background: rgba(15, 23, 42, 0.90);
+  color: #F8FAFC;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 8;
+  opacity: 0;
+  transform: scale(0.75);
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  transition: opacity 130ms ease, transform 150ms cubic-bezier(0.22, 1.28, 0.36, 1), background-color 120ms ease;
+}
+
+.dock-slot:hover .dock-close-badge,
+.dock-close-badge:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.dock-close-badge:hover {
+  background: #EF4444;
+  border-color: rgba(255, 255, 255, 0.75);
+  color: #FFFFFF;
+  transform: scale(1.12);
+}
+
+/* Right-Click Dock App Action Menu */
+.dock-app-menu {
+  width: min(268px, 90vw);
+  background: var(--dock-sheet-bg);
+  color: var(--dock-ink);
+  border: 1px solid var(--dock-border);
+  box-shadow: 0 22px 52px rgba(15, 23, 42, 0.34), inset 0 1px 0 var(--dock-rim);
+  backdrop-filter: blur(26px) saturate(175%);
+  border-radius: 20px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: start-pop 180ms cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+
+.dock-menu-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--dock-div);
+}
+
+.dock-menu-ico {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dock-menu-ico img,
+.dock-menu-ico svg {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+.dock-menu-ico .dock-monogram {
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.dock-menu-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.dock-menu-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dock-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-menu-status {
+  font-size: 11px;
+  color: var(--dock-muted);
+}
+
+.dock-menu-status[data-running="true"] {
+  color: var(--dock-dot);
+  font-weight: 600;
+}
+
+.dock-menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dock-menu-btn {
+  appearance: none;
+  border: 0;
+  background: var(--dock-well);
+  color: var(--dock-ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  padding: 8px 11px;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.dock-menu-btn:hover {
+  background: var(--dock-well-hover);
+}
+
+.dock-menu-btn-close {
+  color: #F59E0B;
+}
+
+.dock-menu-btn-close:hover {
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.dock-menu-btn-danger {
+  color: #EF4444;
+}
+
+.dock-menu-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #EF4444;
+}
+
+.dock-menu-sep {
+  height: 1px;
+  background: var(--dock-div);
+  margin: 2px 2px;
 }
 
 .dock-icon {
@@ -339,6 +510,7 @@ html, body {
   transition: opacity 130ms ease, transform 130ms ease;
 }
 
+.dock-slot:hover .dock-tooltip,
 .dock-item:hover .dock-tooltip {
   opacity: 1;
   transform: translateX(-50%) scale(0.86);

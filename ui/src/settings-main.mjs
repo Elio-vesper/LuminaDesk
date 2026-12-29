@@ -1,6 +1,7 @@
 import {
   CLOCK_STYLE_PRESETS,
   CURATED_CLOCK_FONTS,
+  FILMSTRIP_ATMO_PRESETS,
   FILMSTRIP_STYLE_PRESETS,
   applyGlobalUiFont,
 } from "./desktop-filmstrip.mjs";
@@ -515,6 +516,22 @@ export async function bootSettingsApp() {
         </div>
       </div>
 
+      <div>
+        <div class="set-sec-title">${esc(t(locale, "filmAtmoHeading"))}</div>
+        <div class="set-mat-grid">
+          ${Object.values(FILMSTRIP_ATMO_PRESETS)
+            .map(
+              (a) => `
+                <button type="button" class="set-mat-btn" data-act="set-film-atmo" data-val="${a.id}" aria-pressed="${(fs.atmosphere || "default") === a.id ? "true" : "false"}">
+                  <span class="set-mat-name">${esc(t(locale, a.nameKey))}</span>
+                  <span class="set-mat-hint">${esc(t(locale, a.hintKey))}</span>
+                </button>
+              `,
+            )
+            .join("")}
+        </div>
+      </div>
+
       <div class="set-card set-card-pad">
         <div class="set-sliders-2col">
           <label class="set-slider-block">
@@ -927,6 +944,13 @@ export async function bootSettingsApp() {
       scheduleSave({
         ...state.config,
         desktop: { ...state.config.desktop, filmstrip: { ...fs, style: btn.dataset.val } },
+      });
+      renderFull();
+    } else if (act === "set-film-atmo") {
+      const fs = state.config.desktop.filmstrip || {};
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, filmstrip: { ...fs, atmosphere: btn.dataset.val } },
       });
       renderFull();
     } else if (act === "film-pick-photos") {

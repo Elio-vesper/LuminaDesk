@@ -172,6 +172,8 @@ public sealed class StateHub : ApplicationContext
 
         _dockForm.StartMenuDeactivated += () =>
             _dockForm.PostEvent("dock.closeStart");
+        _dockForm.PopoverDeactivated += () =>
+            _dockForm.PostEvent("dock.closePopover");
 
         _notificationWatcher.ToastReceived += toast =>
             _islandForm.PostEvent("notification.received", toast);
@@ -189,7 +191,15 @@ public sealed class StateHub : ApplicationContext
             _latestFullscreen = fs;
             _islandForm.PostEvent("fullscreen.changed", fs);
             _desktopForm.PostEvent("fullscreen.changed", fs);
-            RunOnUi(() => ApplyModuleVisibility());
+            if (fs.IsFullscreen)
+            {
+                // Only hide Dock during fullscreen — NEVER touch DesktopCanvasForm Z-order or shell handles while gaming!
+                RunOnUi(() => _dockForm.SetDockVisible(false, _latestDockItems.Count));
+            }
+            else
+            {
+                RunOnUi(() => ApplyModuleVisibility());
+            }
         };
 
         _filmstripService.WatchedFolderChanged += folderPath =>
@@ -523,6 +533,19 @@ public sealed class StateHub : ApplicationContext
                 return ok;
             }
 
+            case "app.close":
+            {
+                long? winId = null;
+                if (payload["windowId"] is JsonValue jv)
+                {
+                    if (jv.TryGetValue<long>(out var l)) winId = l;
+                    else if (jv.TryGetValue<double>(out var d) && double.IsFinite(d)) winId = (long)Math.Round(d);
+                }
+                var exePath = payload["exePath"]?.GetValue<string>();
+                bool force = ReadBool(payload, "force", false);
+                return _runningAppsService.CloseApp(winId, exePath, force);
+            }
+
             case "notification.activate":
             {
                 return _runningAppsService.ActivateNotification(
@@ -768,6 +791,17 @@ public sealed class StateHub : ApplicationContext
                 RunOnUi(() =>
                 {
                     _dockForm.SetStartMenuOpen(open, _latestDockItems.Count);
+                    if (!open) _islandForm.EnsureAboveTopBar();
+                });
+                return true;
+            }
+
+            case "dock.setAppMenuOpen":
+            {
+                bool open = ReadBool(payload, "open", false);
+                RunOnUi(() =>
+                {
+                    _dockForm.SetAppMenuOpen(open, _latestDockItems.Count);
                     if (!open) _islandForm.EnsureAboveTopBar();
                 });
                 return true;
@@ -1153,6 +1187,7 @@ public sealed class StateHub : ApplicationContext
     private void TickAutoHideEdges()
     {
         if (_disposing) return;
+        if (_latestFullscreen.IsFullscreen) return;
         _edgeTickCount++;
         if (_edgeTickCount % 4 == 0)
         {
@@ -1169,7 +1204,6 @@ public sealed class StateHub : ApplicationContext
                 _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
             }
         }
-        if (_latestFullscreen.IsFullscreen) return;
         var screen = Screen.PrimaryScreen;
         if (screen is null) return;
 
@@ -1180,7 +1214,7 @@ public sealed class StateHub : ApplicationContext
         // Bottom Dock auto-hide
         if (GetModuleBool("dock", true) && GetModuleBool("autoHideDock", true))
         {
-            if (_dockForm.StartMenuOpen)
+            if (_dockForm.HasOpenPopover)
             {
                 _dockLastHoverTick = now;
                 return;

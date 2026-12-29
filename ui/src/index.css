@@ -842,6 +842,137 @@ body {
   white-space: nowrap;
 }
 
+.island-app-entry + .island-app-entry {
+  border-top: 1px solid var(--island-divider);
+}
+
+.island-app-row {
+  padding: 0 6px 0 0;
+  gap: 4px;
+}
+
+.island-app-main {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  flex: 1;
+  min-width: 0;
+  padding: 9px 6px 9px 12px;
+  font-family: inherit;
+  color: var(--island-ink-primary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.island-app-main:hover {
+  background: var(--island-surface-hover);
+}
+
+.island-app-ops {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.island-app-op-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--island-ink-muted);
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.island-app-op-btn:hover,
+.island-app-op-btn[aria-expanded="true"] {
+  background: var(--island-surface-hover);
+  color: var(--island-ink-primary);
+}
+
+.island-app-op-close:hover {
+  background: rgba(239, 68, 68, 0.22);
+  color: #FCA5A5;
+}
+
+.island-app-action-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 8px 44px;
+  background: rgba(0, 0, 0, 0.16);
+  border-top: 1px dashed var(--island-divider);
+  flex-wrap: wrap;
+}
+
+.island-extra-action-bar {
+  padding: 7px 12px 10px;
+}
+
+.island-extra-act-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--island-ink-primary);
+  margin-right: auto;
+  max-width: 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.island-app-act-pill {
+  appearance: none;
+  border: 1px solid var(--island-divider);
+  background: var(--island-surface-hover);
+  color: var(--island-ink-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.island-app-act-pill:hover {
+  background: var(--island-tab-active);
+}
+
+.island-app-act-warn {
+  color: #FCD34D;
+  border-color: rgba(245, 158, 11, 0.36);
+}
+
+.island-app-act-warn:hover {
+  background: rgba(245, 158, 11, 0.22);
+}
+
+.island-app-act-danger {
+  color: #FCA5A5;
+  border-color: rgba(239, 68, 68, 0.42);
+}
+
+.island-app-act-danger:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #FFFFFF;
+}
+
 .island-extra-toggle {
   appearance: none;
   border: 0;
@@ -869,21 +1000,53 @@ body {
   padding: 0 12px 10px;
 }
 
-.island-extra-chip {
-  appearance: none;
+.island-extra-chip-wrap {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid var(--island-divider);
   background: var(--island-surface-hover);
+  border-radius: 10px;
+  overflow: hidden;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.island-extra-chip-wrap[data-selected="true"] {
+  border-color: var(--island-focus);
+  background: var(--island-tab-active);
+}
+
+.island-extra-chip {
+  appearance: none;
+  border: 0;
+  background: transparent;
   color: var(--island-ink-body);
   font-family: inherit;
   font-size: 11.5px;
-  padding: 4px 9px;
-  border-radius: 10px;
+  padding: 4px 6px 4px 9px;
   cursor: pointer;
 }
 
 .island-extra-chip:hover {
-  background: var(--island-tab-active);
   color: var(--island-ink-primary);
+}
+
+.island-extra-chip-close {
+  appearance: none;
+  border: 0;
+  border-left: 1px solid var(--island-divider);
+  background: transparent;
+  color: var(--island-ink-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 7px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.island-extra-chip-close:hover {
+  background: rgba(239, 68, 68, 0.26);
+  color: #FCA5A5;
 }
 
 /* Switch */

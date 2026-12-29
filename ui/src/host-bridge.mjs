@@ -103,6 +103,14 @@ export function createHostBridge() {
       }).catch(() => false);
     },
 
+    closeApp(item, force = false) {
+      return request("app.close", {
+        windowId: item?.windowId ?? null,
+        exePath: item?.exePath || "",
+        force: Boolean(force),
+      }).catch(() => false);
+    },
+
     activateNotification(msg) {
       return request("notification.activate", {
         rawAppUmid: msg?.rawAppUmid || "",

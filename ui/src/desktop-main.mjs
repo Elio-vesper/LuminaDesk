@@ -204,6 +204,8 @@ export async function bootDesktopCanvas() {
   let filmRafId = 0;
   let filmLastTick = 0;
   let filmTracks = [];
+  let auroraWaves = [];
+  let auroraPhase = 0;
 
   function stopFilmTicker() {
     if (filmRafId) {
@@ -238,6 +240,16 @@ export async function bootDesktopCanvas() {
           }
           tr.el.style.transform = `translate3d(${tr.offset.toFixed(1)}px, 0, 0)`;
         }
+        if (auroraWaves.length > 0) {
+          auroraPhase += clampedDt * 0.24;
+          for (const w of auroraWaves) {
+            const sign = w.id === 1 ? 1 : -1;
+            const tx = Math.sin(auroraPhase * (w.id === 1 ? 1 : 0.82)) * 2.4 * sign;
+            const ty = Math.cos(auroraPhase * 0.72) * 1.4 * sign;
+            const rot = w.id === 1 ? -8 + Math.sin(auroraPhase * 0.6) * 1.2 : -5 - Math.cos(auroraPhase * 0.5) * 1.1;
+            w.el.style.transform = `rotate(${rot.toFixed(2)}deg) translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0)`;
+          }
+        }
       }
       filmRafId = requestAnimationFrame(step);
     };
@@ -248,7 +260,9 @@ export async function bootDesktopCanvas() {
     if (!filmRootEl) return;
     const fsCfg = state.config?.desktop?.filmstrip || null;
     const isActive = Boolean(fsCfg?.enabled && Array.isArray(fsCfg.photos) && fsCfg.photos.length > 0);
+    const activeAtmo = isActive ? (fsCfg?.atmosphere || "default") : "default";
     rootEl.dataset.filmActive = isActive ? "true" : "false";
+    rootEl.dataset.atmo = activeAtmo;
     const shouldPause =
       !isActive ||
       Boolean(fsCfg?.paused) ||
@@ -260,6 +274,7 @@ export async function bootDesktopCanvas() {
       ? JSON.stringify({
           e: true,
           s: fsCfg.style || "C",
+          a: fsCfg.atmosphere || "default",
           v: fsCfg.speed || 1,
           z: fsCfg.scale || 1,
           p: (fsCfg.photos || []).map((x) => x?.fileName || x?.url || ""),
@@ -278,6 +293,10 @@ export async function bootDesktopCanvas() {
         el.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
         return { el, dir, dur, halfW: halfW > 10 ? halfW : 0, offset };
       });
+      auroraWaves = Array.from(filmRootEl.querySelectorAll("[data-atmo-drift]")).map((el) => ({
+        el,
+        id: Number(el.dataset.atmoDrift) || 1,
+      }));
     }
 
     if (shouldPause) stopFilmTicker();

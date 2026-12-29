@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   CLOCK_STYLE_PRESETS,
+  FILMSTRIP_ATMO_PRESETS,
   FILMSTRIP_STYLE_PRESETS,
   buildFilmstripLayerHtml,
   computeLoveElapsed,
@@ -109,4 +110,35 @@ test("normalizeConfig preserves defaults and sanitizes filmstrip, clock, UI font
   assert.equal(cfg.desktop.filmstrip.photos.length, 1);
   assert.ok(Object.keys(CLOCK_STYLE_PRESETS).includes("liquid-glass"));
   assert.ok(Object.keys(FILMSTRIP_STYLE_PRESETS).includes("C"));
+  assert.ok(Object.keys(FILMSTRIP_ATMO_PRESETS).includes("aurora"));
+});
+
+test("buildFilmstripLayerHtml renders Aurora Prism and other atmospheres cleanly and sanitizes config", () => {
+  const auroraHtml = buildFilmstripLayerHtml(
+    {
+      enabled: true,
+      style: "C",
+      atmosphere: "aurora",
+      photos: [{ fileName: "p1.jpg" }],
+    },
+    "https://filmstrip.lumina.local/",
+  );
+  assert.match(auroraHtml, /film-atmo-aurora/);
+  assert.match(auroraHtml, /atmo-aurora-w1/);
+  assert.match(auroraHtml, /atmo-aurora-w2/);
+  assert.match(auroraHtml, /atmo-prism-ray/);
+  assert.doesNotMatch(auroraHtml, /film-bg-C/);
+
+  const starlightHtml = buildFilmstripLayerHtml({
+    enabled: true,
+    style: "C",
+    atmosphere: "starlight",
+    photos: [{ fileName: "p1.jpg" }],
+  });
+  assert.match(starlightHtml, /film-atmo-starlight/);
+
+  const cfgOk = normalizeConfig({ desktop: { filmstrip: { atmosphere: "aurora" } } });
+  assert.equal(cfgOk.desktop.filmstrip.atmosphere, "aurora");
+  const cfgBad = normalizeConfig({ desktop: { filmstrip: { atmosphere: "unknown" } } });
+  assert.equal(cfgBad.desktop.filmstrip.atmosphere, "default");
 });

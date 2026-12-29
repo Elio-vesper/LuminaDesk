@@ -220,6 +220,219 @@ public sealed class RunningAppsService : IDisposable
         return true;
     }
 
+    public static bool IsSafeToTerminateProcess(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath)) return false;
+        if (ProcessFilter.IsIgnoredSystemProcess(exePath)) return false;
+        var key = ProcessFilter.NormalizeExeKey(exePath);
+        if (string.IsNullOrEmpty(key)) return false;
+        if (key is "explorer.exe" or "luminadesk.exe" or "smss.exe" or "csrss.exe" or "wininit.exe"
+            or "winlogon.exe" or "services.exe" or "lsass.exe" or "svchost.exe" or "dwm.exe" or "sihost.exe")
+        {
+            return false;
+        }
+        return true;
+    }
+
+    public void RequestImmediateRefresh()
+    {
+        if (_disposed) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(280);
+            PollAndEmit();
+            await Task.Delay(650);
+            PollAndEmit();
+        });
+    }
+
+    /// <summary>
+    /// Safely closes a running application window or background tray process.
+    /// - Explorer: ONLY sends WM_CLOSE to CabinetWClass File Explorer windows, never kills shell explorer.exe.
+    /// - Windowed app (force == false): sends non-blocking WM_CLOSE so apps can prompt to save unsaved documents.
+    /// - Background/tray-only app or force == true: gracefully requests exit then terminates non-system user-session
+    ///   processes matching the app exeKey.
+    /// </summary>
+    public bool CloseApp(long? windowId, string? exePath, bool force = false)
+    {
+        string resolvedPath = exePath?.Trim() ?? "";
+        if (resolvedPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(resolvedPath))
+        {
+            var sc = IconExtractor.ResolveShortcutInfo(resolvedPath);
+            if (!string.IsNullOrWhiteSpace(sc.TargetPath) && File.Exists(sc.TargetPath))
+            {
+                resolvedPath = sc.TargetPath;
+            }
+        }
+
+        var ownHwnds = _ownHwndsProvider();
+        IntPtr targetHwnd = IntPtr.Zero;
+        if (windowId.HasValue && windowId.Value != 0)
+        {
+            var h = new IntPtr(windowId.Value);
+            if (IsWindow(h) && !ownHwnds.Contains(h))
+            {
+                targetHwnd = h;
+                if (string.IsNullOrWhiteSpace(resolvedPath))
+                {
+                    GetWindowThreadProcessId(h, out var wpid);
+                    if (wpid != 0) resolvedPath = TryGetProcessPath((int)wpid);
+                }
+            }
+        }
+
+        var targetKey = ProcessFilter.NormalizeExeKey(resolvedPath);
+
+        // Special safety rule: NEVER terminate explorer.exe — only close CabinetWClass File Explorer windows.
+        if (targetKey.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            bool closedAny = false;
+            if (targetHwnd != IntPtr.Zero &&
+                GetWindowClassName(targetHwnd).Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase))
+            {
+                PostMessage(targetHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                closedAny = true;
+            }
+            if (!closedAny || force)
+            {
+                EnumWindows((hwnd, _) =>
+                {
+                    if (ownHwnds.Contains(hwnd)) return true;
+                    if (!GetWindowClassName(hwnd).Equals("CabinetWClass", StringComparison.OrdinalIgnoreCase)) return true;
+                    PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                    closedAny = true;
+                    return force; // close 1 window on normal close, all File Explorer windows on force
+                }, IntPtr.Zero);
+            }
+            if (closedAny) RequestImmediateRefresh();
+            return closedAny;
+        }
+
+        bool postedClose = false;
+        if (targetHwnd != IntPtr.Zero)
+        {
+            PostMessage(targetHwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            postedClose = true;
+        }
+        else if (!string.IsNullOrEmpty(targetKey))
+        {
+            var visibleWin = FindVisibleWindowByExeKey(targetKey);
+            if (visibleWin != IntPtr.Zero)
+            {
+                PostMessage(visibleWin, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                postedClose = true;
+            }
+        }
+
+        // If user requested normal close and a visible window accepted WM_CLOSE, stop here to preserve save prompts.
+        if (!force && postedClose)
+        {
+            RequestImmediateRefresh();
+            return true;
+        }
+
+        // Background tray-only app (no visible window) or explicit Force Quit ("彻底退出后台"):
+        if (string.IsNullOrEmpty(targetKey) || !IsSafeToTerminateProcess(resolvedPath))
+        {
+            if (postedClose) RequestImmediateRefresh();
+            return postedClose;
+        }
+
+        bool killedOrClosed = postedClose;
+        int myPid = Environment.ProcessId;
+        int mySession = Process.GetCurrentProcess().SessionId;
+        var matched = new List<Process>();
+
+        foreach (var proc in Process.GetProcesses())
+        {
+            bool keep = false;
+            try
+            {
+                if (proc.Id == myPid || proc.SessionId != mySession) continue;
+                var p = TryGetProcessPath(proc.Id);
+                if (!IsSafeToTerminateProcess(p)) continue;
+                if (ProcessFilter.NormalizeExeKey(p).Equals(targetKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    matched.Add(proc);
+                    keep = true;
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible processes.
+            }
+            finally
+            {
+                if (!keep) proc.Dispose();
+            }
+        }
+
+        if (matched.Count > 0)
+        {
+            killedOrClosed = true;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    foreach (var p in matched)
+                    {
+                        try { p.CloseMainWindow(); } catch { }
+                    }
+                    await Task.Delay(force ? 180 : 320);
+                    foreach (var p in matched)
+                    {
+                        try
+                        {
+                            if (!p.HasExited)
+                            {
+                                p.Kill(entireProcessTree: true);
+                            }
+                        }
+                        catch { }
+                        finally
+                        {
+                            p.Dispose();
+                        }
+                    }
+                }
+                finally
+                {
+                    PollAndEmit();
+                    await Task.Delay(500);
+                    PollAndEmit();
+                }
+            });
+        }
+
+        if (killedOrClosed) RequestImmediateRefresh();
+        return killedOrClosed;
+    }
+
+    private IntPtr FindVisibleWindowByExeKey(string targetExeKey)
+    {
+        var ownHwnds = _ownHwndsProvider();
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((hwnd, _) =>
+        {
+            if (ownHwnds.Contains(hwnd)) return true;
+            if (!IsWindowVisible(hwnd) || IsCloaked(hwnd)) return true;
+            var exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+            bool isTool = (exStyle & WS_EX_TOOLWINDOW) != 0;
+            bool hasUnflaggedOwner = GetWindow(hwnd, GW_OWNER) != IntPtr.Zero && (exStyle & WS_EX_APPWINDOW) == 0;
+            if (isTool || hasUnflaggedOwner || string.IsNullOrWhiteSpace(GetWindowTitle(hwnd))) return true;
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == 0) return true;
+            var p = TryGetProcessPath((int)pid);
+            if (ProcessFilter.NormalizeExeKey(p).Equals(targetExeKey, StringComparison.OrdinalIgnoreCase))
+            {
+                found = hwnd;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
     /// <summary>
     /// Focuses an existing running window cleanly.
     /// When <paramref name="allowLaunchNew"/> is false (used by Dynamic Island "Running Apps"),
@@ -582,6 +795,7 @@ public sealed class RunningAppsService : IDisposable
     private const uint GW_OWNER = 4;
     private const int SW_SHOW = 5;
     private const int SW_RESTORE = 9;
+    private const uint WM_CLOSE = 0x0010;
     private const int DWMWA_CLOAKED = 14;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     private const byte VK_MENU = 0x12;
@@ -603,6 +817,7 @@ public sealed class RunningAppsService : IDisposable
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();

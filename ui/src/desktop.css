@@ -79,7 +79,170 @@ body {
 .film-bg {
   position: absolute;
   inset: 0;
+  z-index: 0;
   transition: background 360ms ease;
+}
+
+/* 240Hz-Safe Atmospheric Backdrops (pure multi-stop radial/linear silk gradients — zero animated filter:blur!) */
+.film-atmo {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Scheme 2: Aurora Silk Ribbon & Glass Prism (Zero-Blur 240Hz Fast Path) */
+.film-atmo-aurora {
+  background: linear-gradient(150deg, #07111F 0%, #0D1429 45%, #161026 100%);
+}
+
+.film-atmo-aurora .atmo-aurora-w1 {
+  position: absolute;
+  left: -18%;
+  top: -12%;
+  width: 136%;
+  height: 76%;
+  background:
+    radial-gradient(ellipse 38% 36% at 24% 48%, rgba(56, 189, 248, 0.38) 0%, rgba(56, 189, 248, 0.17) 34%, rgba(56, 189, 248, 0.03) 62%, transparent 78%),
+    radial-gradient(ellipse 38% 36% at 54% 52%, rgba(129, 140, 248, 0.34) 0%, rgba(129, 140, 248, 0.15) 36%, rgba(129, 140, 248, 0.03) 64%, transparent 80%),
+    radial-gradient(ellipse 36% 34% at 80% 44%, rgba(244, 114, 182, 0.32) 0%, rgba(244, 114, 182, 0.14) 36%, rgba(244, 114, 182, 0.02) 64%, transparent 80%);
+  transform: rotate(-8deg);
+  will-change: transform;
+}
+
+.film-atmo-aurora .atmo-aurora-w2 {
+  position: absolute;
+  left: -14%;
+  bottom: -14%;
+  width: 128%;
+  height: 70%;
+  background:
+    radial-gradient(ellipse 38% 36% at 28% 58%, rgba(167, 139, 250, 0.30) 0%, rgba(167, 139, 250, 0.13) 36%, transparent 76%),
+    radial-gradient(ellipse 40% 34% at 62% 48%, rgba(45, 212, 191, 0.26) 0%, rgba(45, 212, 191, 0.11) 36%, transparent 76%),
+    radial-gradient(ellipse 34% 34% at 84% 55%, rgba(251, 113, 133, 0.27) 0%, rgba(251, 113, 133, 0.11) 36%, transparent 76%);
+  transform: rotate(-5deg);
+  will-change: transform;
+}
+
+.film-atmo-aurora .atmo-prism-ray {
+  position: absolute;
+  left: 26%;
+  top: -22%;
+  width: 48%;
+  height: 144%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.025) 26%,
+    rgba(186, 230, 253, 0.11) 48%,
+    rgba(249, 168, 212, 0.072) 62%,
+    rgba(167, 139, 250, 0.03) 76%,
+    transparent 100%
+  );
+  transform: rotate(22deg);
+}
+
+/* Scheme 1: Twilight Starlight & Rose-Gold Bokeh */
+.film-atmo-starlight {
+  background: radial-gradient(ellipse 64% 58% at 50% 48%, #2C1D40 0%, #120F20 56%, #090A12 100%);
+}
+
+.film-atmo-starlight .atmo-star-beam {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 22% 36%, rgba(244, 165, 180, 0.24) 0%, rgba(244, 165, 180, 0.08) 22%, transparent 46%),
+    radial-gradient(circle at 78% 64%, rgba(227, 180, 111, 0.22) 0%, rgba(227, 180, 111, 0.07) 24%, transparent 48%),
+    radial-gradient(circle at 52% 48%, rgba(167, 139, 250, 0.15) 0%, transparent 44%),
+    conic-gradient(from 210deg at 50% 10%, transparent 0deg, rgba(244, 165, 180, 0.07) 26deg, rgba(227, 180, 111, 0.06) 48deg, transparent 84deg);
+}
+
+.film-atmo-starlight .atmo-star-field {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 14% 24%, rgba(255, 245, 238, 0.85), transparent),
+    radial-gradient(1.2px 1.2px at 31% 52%, rgba(249, 198, 208, 0.78), transparent),
+    radial-gradient(1.8px 1.8px at 46% 36%, rgba(255, 248, 232, 0.90), transparent),
+    radial-gradient(1.3px 1.3px at 57% 58%, rgba(227, 180, 111, 0.82), transparent),
+    radial-gradient(1.5px 1.5px at 66% 42%, rgba(255, 255, 255, 0.78), transparent),
+    radial-gradient(1.2px 1.2px at 84% 28%, rgba(244, 165, 180, 0.80), transparent),
+    radial-gradient(1.6px 1.6px at 39% 64%, rgba(255, 255, 255, 0.70), transparent),
+    radial-gradient(1.2px 1.2px at 72% 76%, rgba(255, 240, 224, 0.74), transparent),
+    radial-gradient(1.4px 1.4px at 23% 79%, rgba(196, 181, 253, 0.75), transparent),
+    radial-gradient(1.3px 1.3px at 51% 22%, rgba(255, 255, 255, 0.65), transparent);
+  opacity: 0.86;
+}
+
+/* Scheme 3: Vintage Cinema Darkroom & Golden Anamorphic Leak */
+.film-atmo-darkroom {
+  background: radial-gradient(ellipse 75% 68% at 50% 48%, #211512 0%, #120C0B 58%, #080606 100%);
+}
+
+.film-atmo-darkroom .atmo-leak-left {
+  position: absolute;
+  left: -10%;
+  top: 10%;
+  width: 62%;
+  height: 80%;
+  background: radial-gradient(ellipse 52% 48% at 28% 48%, rgba(245, 158, 11, 0.34) 0%, rgba(234, 88, 12, 0.14) 40%, transparent 76%);
+}
+
+.film-atmo-darkroom .atmo-leak-right {
+  position: absolute;
+  right: -10%;
+  bottom: 6%;
+  width: 64%;
+  height: 80%;
+  background: radial-gradient(ellipse 52% 48% at 70% 54%, rgba(244, 63, 94, 0.26) 0%, rgba(217, 119, 6, 0.13) 44%, transparent 76%);
+}
+
+.film-atmo-darkroom .atmo-flare-halo {
+  position: absolute;
+  left: 20%;
+  top: 32%;
+  width: 60%;
+  height: 32%;
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(251, 191, 36, 0.16) 0%, rgba(244, 114, 182, 0.06) 48%, transparent 78%);
+}
+
+.film-atmo-darkroom .atmo-anamorphic-flare {
+  position: absolute;
+  left: 0;
+  top: 47.5%;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(90deg, transparent 4%, rgba(251, 191, 36, 0.18) 26%, rgba(255, 241, 214, 0.44) 50%, rgba(251, 146, 60, 0.18) 74%, transparent 96%);
+  opacity: 0.78;
+}
+
+/* Scheme 4: Static Softened Photo Ambient Glow (no animated blur!) */
+.film-atmo-ambient {
+  background: #0D0B12;
+}
+
+.film-atmo-ambient .atmo-ambient-grid {
+  position: absolute;
+  inset: -12%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  filter: blur(48px) saturate(165%) brightness(0.72);
+  transform: scale(1.1);
+}
+
+.film-atmo-ambient .atmo-ambient-grid img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.90;
+}
+
+.film-atmo-ambient .atmo-ambient-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 46% 44% at 50% 48%, rgba(12, 10, 18, 0.34) 0%, rgba(10, 10, 16, 0.58) 72%, rgba(8, 8, 14, 0.74) 100%);
 }
 
 .film-bg-A {
@@ -102,6 +265,7 @@ body {
   position: absolute;
   left: -8vw;
   width: 116vw;
+  z-index: 2;
   overflow: visible;
   display: flex;
   align-items: center;
@@ -243,18 +407,21 @@ body {
 .film-diag-glow {
   position: absolute;
   inset: 0;
+  z-index: 3;
   background: radial-gradient(circle at 50% 48%, rgba(244, 165, 180, 0.08) 0%, transparent 56%);
 }
 
 .film-wide-scrim {
   position: absolute;
   inset: 0;
+  z-index: 3;
   background: radial-gradient(ellipse 32% 46% at 50% 47%, rgba(9, 10, 15, 0.72) 0%, rgba(9, 10, 15, 0.42) 55%, rgba(9, 10, 15, 0.22) 100%);
 }
 
 .film-grain {
   position: absolute;
   inset: 0;
+  z-index: 3;
   opacity: 0.04;
   background-image: radial-gradient(rgba(255, 255, 255, 0.65) 0.6px, transparent 0.6px);
   background-size: 3px 3px;
@@ -301,6 +468,11 @@ body {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background: linear-gradient(155deg, rgba(20, 25, 38, 0.78) 0%, rgba(13, 17, 27, 0.70) 100%);
+}
+
+.desktop-stage[data-film-active="true"][data-atmo="aurora"] .bento-3d {
+  background: linear-gradient(150deg, rgba(16, 26, 48, 0.72) 0%, rgba(18, 17, 36, 0.64) 100%);
+  border-color: rgba(186, 230, 253, 0.34);
 }
 
 .desktop-stage[data-film-active="true"][data-ink="dark"] .bento-3d {

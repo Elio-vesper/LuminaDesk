@@ -180,6 +180,19 @@ public class CoreServicesTests
     }
 
     [Fact]
+    public void RunningAppsService_IsSafeToTerminateProcessBlocksShellAndSystemBinaries()
+    {
+        Assert.False(RunningAppsService.IsSafeToTerminateProcess(@"C:\Windows\explorer.exe"));
+        Assert.False(RunningAppsService.IsSafeToTerminateProcess(@"D:\Apps\LuminaDesk\LuminaDesk.exe"));
+        Assert.False(RunningAppsService.IsSafeToTerminateProcess(@"C:\Windows\System32\svchost.exe"));
+        Assert.False(RunningAppsService.IsSafeToTerminateProcess(@"C:\Windows\System32\dwm.exe"));
+        Assert.False(RunningAppsService.IsSafeToTerminateProcess(""));
+        Assert.True(RunningAppsService.IsSafeToTerminateProcess(@"D:\Weixin\Weixin.exe"));
+        Assert.True(RunningAppsService.IsSafeToTerminateProcess(@"D:\Games\Steam\steam.exe"));
+        Assert.True(RunningAppsService.IsSafeToTerminateProcess(@"D:\Apps\NetEase\cloudmusic.exe"));
+    }
+
+    [Fact]
     public void DesktopFolderService_CreatesValidFolderOfficeAndTextFilesWithDeduplication()
     {
         var tmp = Path.Combine(Path.GetTempPath(), "luminadesk-create-" + Guid.NewGuid().ToString("N"));

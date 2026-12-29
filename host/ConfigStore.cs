@@ -122,6 +122,7 @@ public sealed class ConfigStore
                 {
                     ["enabled"] = false,
                     ["style"] = "C",
+                    ["atmosphere"] = "default",
                     ["speed"] = 1.0,
                     ["scale"] = 1.0,
                     ["paused"] = false,
@@ -247,6 +248,7 @@ public sealed class ConfigStore
             {
                 ["enabled"] = false,
                 ["style"] = "C",
+                ["atmosphere"] = "default",
                 ["speed"] = 1.0,
                 ["scale"] = 1.0,
                 ["paused"] = false,
@@ -254,6 +256,10 @@ public sealed class ConfigStore
                 ["watchFolder"] = "",
                 ["photos"] = new JsonArray(),
             };
+        }
+        else if (desk["filmstrip"] is JsonObject existingFs && existingFs["atmosphere"] is null)
+        {
+            existingFs["atmosphere"] = "default";
         }
         if (desk["importantDays"] is not JsonArray)
         {

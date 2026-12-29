@@ -57,6 +57,7 @@ export const DEFAULT_CONFIG = Object.freeze({
       filmstrip: Object.freeze({
         enabled: false,
         style: "C",
+        atmosphere: "default",
         speed: 1.0,
         scale: 1.0,
         paused: false,
@@ -222,6 +223,9 @@ export function normalizeConfig(raw) {
       filmstrip: {
         enabled: Boolean(rawDesk.filmstrip?.enabled),
         style: ["A", "B", "C", "D"].includes(rawDesk.filmstrip?.style) ? rawDesk.filmstrip.style : "C",
+        atmosphere: ["default", "aurora", "starlight", "darkroom", "ambient"].includes(rawDesk.filmstrip?.atmosphere)
+          ? rawDesk.filmstrip.atmosphere
+          : "default",
         speed: clampNum(rawDesk.filmstrip?.speed, 0.4, 2.2, 1.0, 2),
         scale: clampNum(rawDesk.filmstrip?.scale, 0.75, 1.45, 1.0, 2),
         paused: Boolean(rawDesk.filmstrip?.paused),
@@ -325,7 +329,10 @@ export function calcWindowGeometry(
     };
   }
 
-  const useAcrylic = tokens.useNativeAcrylic;
+  const isFullscreenAlert = mode === "fullscreen-alert";
+  // During fullscreen gaming/video, force pure transparent click-through alerts so DWM never
+  // toggles acrylic regions over a game swapchain and stray mouse clicks never pull focus out of the game.
+  const useAcrylic = isFullscreenAlert ? false : tokens.useNativeAcrylic;
   let visW;
   let visH;
   let logicalRadius;
@@ -333,6 +340,7 @@ export function calcWindowGeometry(
   let padTop;
   let padBottom;
   let interactiveFocus = false;
+  const ignoreCursor = isFullscreenAlert;
 
   if (mode === "drawer") {
     const drawerScale = clampNum(scale, 0.92, 1.25, 1.0, 2);
@@ -344,7 +352,7 @@ export function calcWindowGeometry(
     padTop = useAcrylic ? 0 : 4;
     padBottom = useAcrylic ? 0 : 20;
     interactiveFocus = true;
-  } else if (mode === "alert" || mode === "fullscreen-alert") {
+  } else if (mode === "alert" || isFullscreenAlert) {
     visW = Math.round(360 * scale);
     visH = Math.round(132 * scale);
     logicalRadius = Math.round(24 * scale);
@@ -375,7 +383,7 @@ export function calcWindowGeometry(
     width: physW,
     height: physH,
     visible: true,
-    ignoreCursor: false,
+    ignoreCursor,
     interactiveFocus,
     backdropMode: useAcrylic ? "acrylic" : "transparent",
     cornerRadiusPx: Math.round(logicalRadius * dpi),

@@ -9,14 +9,17 @@ public sealed class DockForm : WebSurfaceForm
     private int _lastItemCount;
 
     public bool StartMenuOpen { get; private set; }
+    public bool AppMenuOpen { get; private set; }
+    public bool HasOpenPopover => StartMenuOpen || AppMenuOpen;
     public event Action? StartMenuDeactivated;
+    public event Action? PopoverDeactivated;
 
     public DockForm()
     {
         TopMost = true;
     }
 
-    protected override bool ShowWithoutActivation => !StartMenuOpen;
+    protected override bool ShowWithoutActivation => !HasOpenPopover;
 
     protected override CreateParams CreateParams
     {
@@ -40,15 +43,19 @@ public sealed class DockForm : WebSurfaceForm
         {
             baseLogicalW = Math.Max(baseLogicalW, 430);
         }
+        else if (AppMenuOpen)
+        {
+            baseLogicalW = Math.Max(baseLogicalW, 340);
+        }
         int logicalW = Math.Clamp(baseLogicalW, 280, (int)(screen.Bounds.Width / dpiScale * 0.92));
-        int logicalH = StartMenuOpen ? 536 : 128;
+        int logicalH = StartMenuOpen ? 536 : AppMenuOpen ? 316 : 128;
         int physW = (int)Math.Round(logicalW * dpiScale);
         int physH = (int)Math.Round(logicalH * dpiScale);
         int left = screen.Bounds.Left + (screen.Bounds.Width - physW) / 2;
         int top = screen.Bounds.Bottom - physH;
 
         uint flags = SWP_NOOWNERZORDER;
-        if (!StartMenuOpen) flags |= SWP_NOACTIVATE;
+        if (!HasOpenPopover) flags |= SWP_NOACTIVATE;
 
         SetWindowPos(Handle, HWND_TOPMOST, left, top, physW, physH, flags);
         BackdropController.ExtendTransparentFrame(Handle);
@@ -58,7 +65,21 @@ public sealed class DockForm : WebSurfaceForm
     {
         if (IsDisposed) return;
         StartMenuOpen = open;
+        if (open) AppMenuOpen = false;
+        ApplyPopoverWindowState(itemCount);
+    }
 
+    public void SetAppMenuOpen(bool open, int itemCount)
+    {
+        if (IsDisposed) return;
+        AppMenuOpen = open;
+        if (open) StartMenuOpen = false;
+        ApplyPopoverWindowState(itemCount);
+    }
+
+    private void ApplyPopoverWindowState(int itemCount)
+    {
+        bool open = HasOpenPopover;
         int exStyle = GetWindowLong(Handle, GWL_EXSTYLE);
         if (open) exStyle &= ~WS_EX_NOACTIVATE;
         else exStyle |= WS_EX_NOACTIVATE;
@@ -85,11 +106,11 @@ public sealed class DockForm : WebSurfaceForm
             SyncGeometry(itemCount);
             if (!Visible)
             {
-                ShowWindow(Handle, StartMenuOpen ? SW_SHOW : SW_SHOWNOACTIVATE);
+                ShowWindow(Handle, HasOpenPopover ? SW_SHOW : SW_SHOWNOACTIVATE);
                 Visible = true;
             }
         }
-        else if (Visible && !StartMenuOpen)
+        else if (Visible && !HasOpenPopover)
         {
             Hide();
         }
@@ -100,11 +121,15 @@ public sealed class DockForm : WebSurfaceForm
         if (m.Msg == WM_ACTIVATE)
         {
             int low = m.WParam.ToInt32() & 0xFFFF;
-            if (low == WA_INACTIVE && StartMenuOpen &&
+            if (low == WA_INACTIVE && HasOpenPopover &&
                 Environment.TickCount64 - _startOpenedAtTick > 220)
             {
-                SetStartMenuOpen(false, _lastItemCount);
-                StartMenuDeactivated?.Invoke();
+                bool wasStart = StartMenuOpen;
+                StartMenuOpen = false;
+                AppMenuOpen = false;
+                ApplyPopoverWindowState(_lastItemCount);
+                if (wasStart) StartMenuDeactivated?.Invoke();
+                PopoverDeactivated?.Invoke();
             }
         }
         base.WndProc(ref m);

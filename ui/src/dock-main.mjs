@@ -73,6 +73,7 @@ export async function bootDock() {
     config: null,
     items: [],
     startOpen: false,
+    appMenu: null, // { name, targetPath, exeKey, iconDataUri, pinned, running, windowId }
     confirmPower: null, // "restart" | "shutdown" | null
   };
   let confirmTimer = null;
@@ -102,9 +103,27 @@ export async function bootDock() {
           render();
         } else if (msg.event === "dock.itemsChanged" && Array.isArray(msg.payload)) {
           state.items = msg.payload;
+          if (state.appMenu) {
+            const fresh = state.items.find(
+              (it) =>
+                (it.exeKey && state.appMenu.exeKey && it.exeKey === state.appMenu.exeKey) ||
+                it.targetPath === state.appMenu.targetPath,
+            );
+            if (fresh) {
+              state.appMenu = { ...fresh };
+            } else {
+              state.appMenu = null;
+              callHost("dock.setAppMenuOpen", { open: false });
+            }
+          }
           render();
         } else if (msg.event === "dock.closeStart") {
           state.startOpen = false;
+          clearPowerConfirm();
+          render();
+        } else if (msg.event === "dock.closePopover") {
+          state.startOpen = false;
+          state.appMenu = null;
           clearPowerConfirm();
           render();
         }
@@ -137,8 +156,19 @@ export async function bootDock() {
 
   function setStartOpen(open) {
     state.startOpen = Boolean(open);
+    if (state.startOpen) state.appMenu = null;
     if (!state.startOpen) clearPowerConfirm();
     callHost("dock.setStartOpen", { open: state.startOpen });
+    render();
+  }
+
+  function setAppMenu(item) {
+    state.appMenu = item ? { ...item } : null;
+    if (state.appMenu) {
+      state.startOpen = false;
+      clearPowerConfirm();
+    }
+    callHost("dock.setAppMenuOpen", { open: Boolean(state.appMenu) });
     render();
   }
 
@@ -198,6 +228,34 @@ export async function bootDock() {
     `;
   }
 
+  function renderAppMenuSheet(locale) {
+    const item = state.appMenu;
+    if (!item) return "";
+    const openLabel = item.running ? t(locale, "appSwitchAction") : t(locale, "appOpenAction");
+    const pinLabel = item.pinned ? t(locale, "dockUnpin") : t(locale, "dockPin");
+    return `
+      <section class="dock-app-menu" role="menu" aria-label="${esc(item.name)}">
+        <div class="dock-menu-head">
+          <span class="dock-menu-ico">${renderIcon(item)}</span>
+          <div class="dock-menu-meta">
+            <span class="dock-menu-title">${esc(item.name)}</span>
+            <span class="dock-menu-status" data-running="${item.running ? "true" : "false"}">${esc(item.running ? t(locale, "statusRunning") : pinLabel)}</span>
+          </div>
+          <button type="button" class="start-close-btn" data-act="close-app-menu" aria-label="${esc(t(locale, "closePanelAria"))}">×</button>
+        </div>
+        <div class="dock-menu-actions">
+          <button type="button" class="dock-menu-btn" data-act="menu-launch">${esc(openLabel)}</button>
+          <button type="button" class="dock-menu-btn" data-act="menu-toggle-pin">${esc(pinLabel)}</button>
+          ${item.running ? `
+            <div class="dock-menu-sep"></div>
+            <button type="button" class="dock-menu-btn dock-menu-btn-close" data-act="menu-close-app">✕ ${esc(t(locale, "appCloseWindowAction"))}</button>
+            <button type="button" class="dock-menu-btn dock-menu-btn-danger" data-act="menu-force-close">⏻ ${esc(t(locale, "appForceQuitAction"))}</button>
+          ` : ""}
+        </div>
+      </section>
+    `;
+  }
+
   function render() {
     const locale = getLocale();
     applyGlobalUiFont(state.config?.appearance?.uiFont || "");
@@ -207,20 +265,36 @@ export async function bootDock() {
     const runningExtra = state.items.filter((i) => !i.pinned && i.running);
 
     const renderBtn = (item) => `
-      <button
-        type="button"
-        class="dock-item"
-        data-act="launch"
-        data-path="${esc(item.targetPath)}"
-        data-win="${item.windowId || ""}"
-        data-pinned="${item.pinned ? "true" : "false"}"
-        data-name="${esc(item.name)}"
-        aria-label="${esc(item.name)}"
-      >
-        <span class="dock-tooltip">${esc(item.name)}</span>
-        <span class="dock-icon">${renderIcon(item)}</span>
-        <span class="dock-dot" data-active="${item.running ? "true" : "false"}"></span>
-      </button>
+      <div class="dock-slot" data-running="${item.running ? "true" : "false"}">
+        <button
+          type="button"
+          class="dock-item"
+          data-act="launch"
+          data-path="${esc(item.targetPath)}"
+          data-exekey="${esc(item.exeKey || "")}"
+          data-win="${item.windowId || ""}"
+          data-pinned="${item.pinned ? "true" : "false"}"
+          data-running="${item.running ? "true" : "false"}"
+          data-name="${esc(item.name)}"
+          aria-label="${esc(item.name)}"
+        >
+          <span class="dock-tooltip">${esc(item.name)}</span>
+          <span class="dock-icon">${renderIcon(item)}</span>
+          <span class="dock-dot" data-active="${item.running ? "true" : "false"}"></span>
+        </button>
+        ${item.running ? `
+          <button
+            type="button"
+            class="dock-close-badge"
+            data-act="close-app"
+            data-path="${esc(item.targetPath)}"
+            data-win="${item.windowId || ""}"
+            data-name="${esc(item.name)}"
+            title="${esc(t(locale, "appCloseAction"))}"
+            aria-label="${esc(t(locale, "appCloseAria", { name: item.name }))}"
+          >×</button>
+        ` : ""}
+      </div>
     `;
 
     const startBtn = showStart
@@ -245,6 +319,7 @@ export async function bootDock() {
 
     rootEl.innerHTML = `
       ${renderStartSheet(locale, pinned)}
+      ${renderAppMenuSheet(locale)}
       <nav class="dock-pill" aria-label="Application Dock">
         ${startBtn}
         ${pinned.map(renderBtn).join("")}
@@ -263,8 +338,44 @@ export async function bootDock() {
       setStartOpen(!state.startOpen);
     } else if (act === "close-start") {
       setStartOpen(false);
+    } else if (act === "close-app-menu") {
+      setAppMenu(null);
+    } else if (act === "close-app") {
+      ev.stopPropagation();
+      if (state.appMenu) setAppMenu(null);
+      const winId = actEl.dataset.win ? Number(actEl.dataset.win) : null;
+      callHost("app.close", {
+        windowId: winId,
+        exePath: actEl.dataset.path || "",
+        force: false,
+      });
+    } else if (act === "menu-launch" && state.appMenu) {
+      const target = state.appMenu;
+      setAppMenu(null);
+      callHost("app.activate", {
+        windowId: target.windowId ?? null,
+        exePath: target.targetPath || "",
+        appUmid: "",
+      });
+    } else if (act === "menu-toggle-pin" && state.appMenu) {
+      const target = state.appMenu;
+      setAppMenu(null);
+      callHost("dock.togglePin", {
+        name: target.name || "",
+        targetPath: target.targetPath || "",
+      });
+    } else if ((act === "menu-close-app" || act === "menu-force-close") && state.appMenu) {
+      const target = state.appMenu;
+      const force = act === "menu-force-close";
+      setAppMenu(null);
+      callHost("app.close", {
+        windowId: target.windowId ?? null,
+        exePath: target.targetPath || "",
+        force,
+      });
     } else if (act === "launch") {
       if (state.startOpen) setStartOpen(false);
+      if (state.appMenu) setAppMenu(null);
       const winId = actEl.dataset.win ? Number(actEl.dataset.win) : null;
       callHost("app.activate", {
         windowId: winId,
@@ -308,15 +419,20 @@ export async function bootDock() {
     const btn = ev.target.closest("[data-act='launch']");
     if (!btn || !btn.dataset.name) return;
     ev.preventDefault();
-    callHost("dock.togglePin", {
-      name: btn.dataset.name || "",
-      targetPath: btn.dataset.path || "",
-    });
+    const pathStr = btn.dataset.path || "";
+    const exeKey = btn.dataset.exekey || "";
+    const found = state.items.find(
+      (it) => (exeKey && it.exeKey === exeKey) || (pathStr && it.targetPath === pathStr),
+    );
+    if (found) {
+      setAppMenu(found);
+    }
   });
 
   window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && state.startOpen) {
-      setStartOpen(false);
+    if (ev.key === "Escape") {
+      if (state.appMenu) setAppMenu(null);
+      else if (state.startOpen) setStartOpen(false);
     }
   });
 

@@ -39,6 +39,14 @@ export const FILMSTRIP_STYLE_PRESETS = Object.freeze({
   D: Object.freeze({ id: "D", nameKey: "filmStyleD", hintKey: "filmStyleDHint" }),
 });
 
+export const FILMSTRIP_ATMO_PRESETS = Object.freeze({
+  aurora: Object.freeze({ id: "aurora", nameKey: "filmAtmoAurora", hintKey: "filmAtmoAuroraHint" }),
+  starlight: Object.freeze({ id: "starlight", nameKey: "filmAtmoStarlight", hintKey: "filmAtmoStarlightHint" }),
+  darkroom: Object.freeze({ id: "darkroom", nameKey: "filmAtmoDarkroom", hintKey: "filmAtmoDarkroomHint" }),
+  ambient: Object.freeze({ id: "ambient", nameKey: "filmAtmoAmbient", hintKey: "filmAtmoAmbientHint" }),
+  default: Object.freeze({ id: "default", nameKey: "filmAtmoDefault", hintKey: "filmAtmoDefaultHint" }),
+});
+
 export const CURATED_CLOCK_FONTS = Object.freeze([
   "Bahnschrift Light",
   "Bodoni MT",
@@ -170,6 +178,59 @@ function buildFilmTrackMarkup(urls, opts) {
   return `<div class="film-track ${opts.stripClass}" data-film-anim="${animName}" data-film-dir="${opts.dir}" data-film-dur="${dur}" style="--film-anim:${animName};--film-dur:${dur}s;">${cells}</div>`;
 }
 
+function buildFilmAtmosphereHtml(atmosphere, style, urls) {
+  const atmo = ["default", "aurora", "starlight", "darkroom", "ambient"].includes(atmosphere)
+    ? atmosphere
+    : "default";
+
+  // Style B is daylight cream paper; keep its native warm cream base unless overridden explicitly.
+  if (atmo === "default" || style === "B") {
+    return `<div class="film-bg film-bg-${style}"></div>`;
+  }
+
+  if (atmo === "aurora") {
+    return `
+      <div class="film-atmo film-atmo-aurora" data-atmo="aurora">
+        <div class="atmo-aurora-w1" data-atmo-drift="1"></div>
+        <div class="atmo-aurora-w2" data-atmo-drift="2"></div>
+        <div class="atmo-prism-ray"></div>
+      </div>
+    `;
+  }
+
+  if (atmo === "starlight") {
+    return `
+      <div class="film-atmo film-atmo-starlight" data-atmo="starlight">
+        <div class="atmo-star-beam"></div>
+        <div class="atmo-star-field"></div>
+      </div>
+    `;
+  }
+
+  if (atmo === "darkroom") {
+    return `
+      <div class="film-atmo film-atmo-darkroom" data-atmo="darkroom">
+        <div class="atmo-leak-left"></div>
+        <div class="atmo-leak-right"></div>
+        <div class="atmo-flare-halo"></div>
+        <div class="atmo-anamorphic-flare"></div>
+      </div>
+    `;
+  }
+
+  // Ambient Photo Soft Glow (uses up to 4 real photos in static heavily-softened backdrop, zero 240Hz blur animation)
+  const picks = urls.slice(0, 4);
+  while (picks.length > 0 && picks.length < 4) picks.push(urls[picks.length % urls.length]);
+  return `
+    <div class="film-atmo film-atmo-ambient" data-atmo="ambient">
+      <div class="atmo-ambient-grid">
+        ${picks.map((src) => `<img src="${fsEsc(src)}" alt="" decoding="async" draggable="false" />`).join("")}
+      </div>
+      <div class="atmo-ambient-veil"></div>
+    </div>
+  `;
+}
+
 export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstrip.lumina.local/") {
   if (!filmstripCfg || !filmstripCfg.enabled) return "";
   const photos = Array.isArray(filmstripCfg.photos) ? filmstripCfg.photos : [];
@@ -185,6 +246,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
   if (urls.length === 0) return "";
 
   const style = ["A", "B", "C", "D"].includes(filmstripCfg.style) ? filmstripCfg.style : "C";
+  const atmosphere = filmstripCfg.atmosphere || "default";
   const speed = Math.max(0.3, Math.min(2.5, Number(filmstripCfg.speed) || 1.0));
   const scale = Math.max(0.75, Math.min(1.45, Number(filmstripCfg.scale) || 1.0));
   const sc = (px) => Math.round(px * scale);
@@ -192,10 +254,11 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
   const topSet = urls.slice(0, half);
   const botSet = urls.length > 1 ? urls.slice(half) : urls;
   const stripClass = style === "B" ? "film-strip-cream" : "film-strip-dark";
+  const bgHtml = buildFilmAtmosphereHtml(atmosphere, style, urls);
 
   if (style === "A" || style === "B") {
     return `
-      <div class="film-bg film-bg-${style}"></div>
+      ${bgHtml}
       <div class="film-band film-band-top">
         ${buildFilmTrackMarkup(topSet, {
           stripClass,
@@ -228,7 +291,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
 
   if (style === "C") {
     return `
-      <div class="film-bg film-bg-C"></div>
+      ${bgHtml}
       <div class="film-band film-band-diag-top">
         ${buildFilmTrackMarkup(topSet, {
           stripClass: "film-strip-dark",
@@ -262,7 +325,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
 
   // Style D: Widescreen Panorama Strip
   return `
-    <div class="film-bg film-bg-D"></div>
+    ${bgHtml}
     <div class="film-band film-band-wide">
       ${buildFilmTrackMarkup(urls, {
         stripClass: "film-strip-dark",

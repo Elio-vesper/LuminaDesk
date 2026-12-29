@@ -54,6 +54,18 @@ test("dual sliders proportionally scale alert banner while idleLength only stret
   assert.equal(bigAlert.interactiveFocus, false);
   assert.equal(baseIdle.interactiveFocus, false);
   assert.equal(baseIdle.backdropMode, "transparent");
+
+  const fsAlert = calcWindowGeometry(
+    "fullscreen-alert",
+    { material: "pearl", tintHex: "#F4F7FC", opacity: 80, scale: 1.2, idleLength: 1.45 },
+    mon,
+    1.5,
+    true,
+  );
+  assert.equal(fsAlert.visible, true);
+  assert.equal(fsAlert.interactiveFocus, false);
+  assert.equal(fsAlert.ignoreCursor, true);
+  assert.equal(fsAlert.backdropMode, "transparent");
 });
 
 test("drawer height clamps to short displays and centers on negative multi-monitor coordinates", () => {

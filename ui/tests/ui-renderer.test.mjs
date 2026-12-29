@@ -157,5 +157,60 @@ test("in-place patching preserves live drawer DOM when background runningApps/me
   renderer.render(s2);
   assert.equal(rootInnerHtmlSetCount, 1);
   assert.match(appsListEl.innerHTML, /Steam/);
+  assert.match(appsListEl.innerHTML, /data-action="close-app"/);
+  assert.match(appsListEl.innerHTML, /data-action="toggle-app-menu"/);
   assert.equal(styleMap.get("--island-ink-primary"), "#F8FAFC");
+});
+
+test("drawer running apps expose left-click close button, inline action bar, and close handlers", () => {
+  const closed = [];
+  const snap = makeSnapshot({
+    mode: "drawer",
+    extraAppsOpen: true,
+    runningApps: {
+      curated: [{ exeKey: "weixin.exe", exePath: "D:\\Weixin\\Weixin.exe", windowId: 101, label: "微信", statusText: "后台运行", dotColor: "#07C160" }],
+      otherRunning: [{ exeKey: "notepad.exe", exePath: "C:\\Windows\\notepad.exe", windowId: 202, label: "Notepad", statusText: "运行中", dotColor: "#38BDF8" }],
+      allRunning: [],
+    },
+  });
+
+  const html = buildDrawerMarkup(snap, { openAppMenuKey: "curated:weixin.exe" });
+  assert.match(html, /data-action="close-app"/);
+  assert.match(html, /data-action="force-close-app"/);
+  assert.match(html, /彻底退出后台/);
+  assert.match(html, /data-action="close-other-app"/);
+
+  const listeners = new Map();
+  const rootEl = {
+    innerHTML: "",
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    contains() { return false; },
+  };
+  const stageEl = { dataset: {}, style: { setProperty() {} } };
+  const renderer = createIslandRenderer(stageEl, rootEl, { textContent: "" }, {
+    onCloseApp: (item, force) => closed.push({ key: item.exeKey, force }),
+  });
+  renderer.render(snap);
+
+  const clickHandler = listeners.get("click");
+  clickHandler({
+    stopPropagation() {},
+    target: { closest: () => ({ dataset: { action: "close-app", appIndex: "0" } }) },
+  });
+  clickHandler({
+    stopPropagation() {},
+    target: { closest: () => ({ dataset: { action: "force-close-app", appIndex: "0" } }) },
+  });
+  clickHandler({
+    stopPropagation() {},
+    target: { closest: () => ({ dataset: { action: "close-other-app", otherIndex: "0" } }) },
+  });
+
+  assert.deepEqual(closed, [
+    { key: "weixin.exe", force: false },
+    { key: "weixin.exe", force: true },
+    { key: "notepad.exe", force: false },
+  ]);
 });

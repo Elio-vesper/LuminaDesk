@@ -212,43 +212,107 @@ function buildMediaStripMarkup(activeMedia, locale) {
   `;
 }
 
-function buildCuratedAppsMarkup(curated, locale) {
+function buildCuratedAppsMarkup(curated, locale, openMenuKey = null) {
   if (!Array.isArray(curated) || curated.length === 0) {
     return `<div class="island-empty-apps">${escapeHtml(t(locale, "noRunningApps"))}</div>`;
   }
   return curated
-    .map(
-      (item, idx) => `
-        <button type="button" class="island-row island-row-btn" data-action="activate-app" data-app-index="${idx}">
-          <div class="island-row-left">
-            <div class="island-row-icon">${renderIconInner(item.iconKey, item.label, item.dotColor)}</div>
-            <span class="island-row-label">${escapeHtml(item.label)}</span>
+    .map((item, idx) => {
+      const menuKey = `curated:${item.exeKey || idx}`;
+      const isOpen = openMenuKey === menuKey;
+      const actionBar = isOpen
+        ? `
+          <div class="island-app-action-bar" role="menu">
+            <button type="button" class="island-app-act-pill" data-action="activate-app" data-app-index="${idx}">${escapeHtml(t(locale, "appSwitchAction"))}</button>
+            <button type="button" class="island-app-act-pill island-app-act-warn" data-action="close-app" data-app-index="${idx}">${escapeHtml(t(locale, "appCloseWindowAction"))}</button>
+            <button type="button" class="island-app-act-pill island-app-act-danger" data-action="force-close-app" data-app-index="${idx}">${escapeHtml(t(locale, "appForceQuitAction"))}</button>
           </div>
-          <div class="island-app-status">
-            <span class="island-recent-dot" style="--dot-color: ${item.dotColor}" aria-hidden="true"></span>
-            <span class="island-app-status-text">${escapeHtml(item.statusText)}</span>
+        `
+        : "";
+      return `
+        <div class="island-app-entry" data-menu-open="${isOpen ? "true" : "false"}">
+          <div class="island-row island-app-row" data-ctx-app-key="${escapeHtml(menuKey)}">
+            <button type="button" class="island-app-main" data-action="activate-app" data-app-index="${idx}">
+              <div class="island-row-left">
+                <div class="island-row-icon">${renderIconInner(item.iconKey, item.label, item.dotColor)}</div>
+                <span class="island-row-label">${escapeHtml(item.label)}</span>
+              </div>
+              <div class="island-app-status">
+                <span class="island-recent-dot" style="--dot-color: ${item.dotColor}" aria-hidden="true"></span>
+                <span class="island-app-status-text">${escapeHtml(item.statusText)}</span>
+              </div>
+            </button>
+            <div class="island-app-ops">
+              <button
+                type="button"
+                class="island-app-op-btn"
+                data-action="toggle-app-menu"
+                data-app-key="${escapeHtml(menuKey)}"
+                aria-expanded="${isOpen ? "true" : "false"}"
+                title="${escapeHtml(t(locale, "appMoreActionsAria"))}"
+                aria-label="${escapeHtml(t(locale, "appMoreActionsAria"))}"
+              >⋯</button>
+              <button
+                type="button"
+                class="island-app-op-btn island-app-op-close"
+                data-action="close-app"
+                data-app-index="${idx}"
+                title="${escapeHtml(t(locale, "appCloseAction"))}"
+                aria-label="${escapeHtml(t(locale, "appCloseAria", { name: item.label }))}"
+              >×</button>
+            </div>
           </div>
-        </button>
-      `,
-    )
+          ${actionBar}
+        </div>
+      `;
+    })
     .join("");
 }
 
-function buildExtraAppsMarkup(otherRunning, open, locale) {
+function buildExtraAppsMarkup(otherRunning, open, locale, openMenuKey = null) {
   if (!Array.isArray(otherRunning) || otherRunning.length === 0) return "";
+  let selectedOtherIdx = -1;
+  if (open && openMenuKey && openMenuKey.startsWith("other:")) {
+    const keyPart = openMenuKey.slice(6);
+    selectedOtherIdx = otherRunning.findIndex((it, i) => String(it.exeKey || i) === keyPart);
+  }
+  const extraActionBar =
+    selectedOtherIdx >= 0
+      ? `
+        <div class="island-app-action-bar island-extra-action-bar" role="menu">
+          <span class="island-extra-act-name">${escapeHtml(otherRunning[selectedOtherIdx].label)}</span>
+          <button type="button" class="island-app-act-pill" data-action="activate-other-app" data-other-index="${selectedOtherIdx}">${escapeHtml(t(locale, "appSwitchAction"))}</button>
+          <button type="button" class="island-app-act-pill island-app-act-warn" data-action="close-other-app" data-other-index="${selectedOtherIdx}">${escapeHtml(t(locale, "appCloseWindowAction"))}</button>
+          <button type="button" class="island-app-act-pill island-app-act-danger" data-action="force-close-other-app" data-other-index="${selectedOtherIdx}">${escapeHtml(t(locale, "appForceQuitAction"))}</button>
+        </div>
+      `
+      : "";
+
   const chips = open
     ? `
       <div class="island-extra-chips">
         ${otherRunning
-          .map(
-            (item, idx) => `
-              <button type="button" class="island-extra-chip" data-action="activate-other-app" data-other-index="${idx}">
-                ${escapeHtml(item.label)}
-              </button>
-            `,
-          )
+          .map((item, idx) => {
+            const menuKey = `other:${item.exeKey || idx}`;
+            return `
+              <span class="island-extra-chip-wrap" data-ctx-app-key="${escapeHtml(menuKey)}" data-selected="${openMenuKey === menuKey ? "true" : "false"}">
+                <button type="button" class="island-extra-chip" data-action="activate-other-app" data-other-index="${idx}">
+                  ${escapeHtml(item.label)}
+                </button>
+                <button
+                  type="button"
+                  class="island-extra-chip-close"
+                  data-action="close-other-app"
+                  data-other-index="${idx}"
+                  title="${escapeHtml(t(locale, "appCloseAction"))}"
+                  aria-label="${escapeHtml(t(locale, "appCloseAria", { name: item.label }))}"
+                >×</button>
+              </span>
+            `;
+          })
           .join("")}
       </div>
+      ${extraActionBar}
     `
     : "";
 
@@ -372,6 +436,7 @@ function buildConnStripMarkup(conn, locale) {
 export function buildDrawerMarkup(snapshot, options = {}) {
   const locale = snapshot.locale || "en-US";
   const now = options.now ?? Date.now();
+  const openAppMenuKey = options.openAppMenuKey ?? null;
   const scale = snapshot.config.appearance.scale ?? 1.0;
   const drawerScale = Math.min(1.25, Math.max(0.92, scale));
   const activeTab = snapshot.config.ui.activeTab === "messages" ? "messages" : "apps";
@@ -445,9 +510,9 @@ export function buildDrawerMarkup(snapshot, options = {}) {
       <div id="island-panel-apps" class="island-tab-panel" data-tab-panel="apps" role="tabpanel" aria-labelledby="island-tab-apps"${activeTab !== "apps" ? " hidden" : ""}>
         <div id="island-media-slot">${buildMediaStripMarkup(snapshot.activeMedia, locale)}</div>
         <div id="island-apps-list" class="island-card-group">
-          ${buildCuratedAppsMarkup(running.curated, locale)}
+          ${buildCuratedAppsMarkup(running.curated, locale, openAppMenuKey)}
         </div>
-        <div id="island-extra-apps-slot">${buildExtraAppsMarkup(running.otherRunning, Boolean(snapshot.extraAppsOpen), locale)}</div>
+        <div id="island-extra-apps-slot">${buildExtraAppsMarkup(running.otherRunning, Boolean(snapshot.extraAppsOpen), locale, openAppMenuKey)}</div>
       </div>
 
       <div id="island-panel-messages" class="island-tab-panel" data-tab-panel="messages" role="tabpanel" aria-labelledby="island-tab-messages"${activeTab !== "messages" ? " hidden" : ""}>
@@ -487,6 +552,7 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
   let lastAnnouncedId = null;
   let renderedViewKey = null;
   let renderedAlertId = null;
+  let openAppMenuKey = null;
   let cachedSlots = {};
 
   function applyThemeVars(snapshot) {
@@ -545,12 +611,31 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
       handlers.onTogglePrimaryNotif?.(target.dataset.source);
     } else if (action === "toggle-extra-apps") {
       handlers.onToggleExtraApps?.();
+    } else if (action === "toggle-app-menu") {
+      event.stopPropagation();
+      const key = target.dataset.appKey || null;
+      openAppMenuKey = openAppMenuKey === key ? null : key;
+      if (lastSnapshot?.mode === "drawer") patchMainDrawerInPlace(lastSnapshot);
     } else if (action === "activate-app") {
       const item = lastSnapshot?.runningApps?.curated?.[Number(target.dataset.appIndex)];
+      openAppMenuKey = null;
       if (item) handlers.onActivateApp?.(item);
+    } else if (action === "close-app" || action === "force-close-app") {
+      event.stopPropagation();
+      const item = lastSnapshot?.runningApps?.curated?.[Number(target.dataset.appIndex)];
+      openAppMenuKey = null;
+      if (lastSnapshot?.mode === "drawer") patchMainDrawerInPlace(lastSnapshot);
+      if (item) handlers.onCloseApp?.(item, action === "force-close-app");
     } else if (action === "activate-other-app") {
       const item = lastSnapshot?.runningApps?.otherRunning?.[Number(target.dataset.otherIndex)];
+      openAppMenuKey = null;
       if (item) handlers.onActivateApp?.(item);
+    } else if (action === "close-other-app" || action === "force-close-other-app") {
+      event.stopPropagation();
+      const item = lastSnapshot?.runningApps?.otherRunning?.[Number(target.dataset.otherIndex)];
+      openAppMenuKey = null;
+      if (lastSnapshot?.mode === "drawer") patchMainDrawerInPlace(lastSnapshot);
+      if (item) handlers.onCloseApp?.(item, action === "force-close-other-app");
     } else if (action === "media-control") {
       const id = lastSnapshot?.activeMedia?.id;
       if (id) handlers.onMediaControl?.(id, target.dataset.mediaCmd);
@@ -563,6 +648,14 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
   });
 
   rootEl.addEventListener("contextmenu", (event) => {
+    const appCtx = event.target?.closest?.("[data-ctx-app-key]");
+    if (appCtx) {
+      event.preventDefault();
+      const key = appCtx.dataset.ctxAppKey || null;
+      openAppMenuKey = openAppMenuKey === key ? null : key;
+      if (lastSnapshot?.mode === "drawer") patchMainDrawerInPlace(lastSnapshot);
+      return;
+    }
     const target = event.target?.closest?.("[data-ctx-action]");
     if (!target) return;
     event.preventDefault();
@@ -650,11 +743,11 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
 
     patchSlot("conn", "#island-conn-slot", buildConnStripMarkup(snapshot.connectivity, locale));
     patchSlot("media", "#island-media-slot", buildMediaStripMarkup(snapshot.activeMedia, locale));
-    patchSlot("apps", "#island-apps-list", buildCuratedAppsMarkup(running.curated, locale));
+    patchSlot("apps", "#island-apps-list", buildCuratedAppsMarkup(running.curated, locale, openAppMenuKey));
     patchSlot(
       "extra",
       "#island-extra-apps-slot",
-      buildExtraAppsMarkup(running.otherRunning, Boolean(snapshot.extraAppsOpen), locale),
+      buildExtraAppsMarkup(running.otherRunning, Boolean(snapshot.extraAppsOpen), locale, openAppMenuKey),
     );
     patchSlot("primaryNotifs", "#island-primary-notifs-slot", buildPrimaryNotifRowsMarkup(snapshot));
     patchSlot(
@@ -688,11 +781,14 @@ export function createIslandRenderer(stageEl, rootEl, liveEl, handlers = {}) {
         } else {
           renderedViewKey = viewKey;
           renderedAlertId = null;
+          openAppMenuKey = null;
           cachedSlots = {};
-          rootEl.innerHTML = buildDrawerMarkup(snapshot);
+          rootEl.innerHTML = buildDrawerMarkup(snapshot, { openAppMenuKey });
         }
         return;
       }
+
+      openAppMenuKey = null;
 
       if ((snapshot.mode === "alert" || snapshot.mode === "fullscreen-alert") && snapshot.activeMessage) {
         const alertKey = `alert:${snapshot.activeMessage.id}:${snapshot.config.appearance.scale}:${snapshot.locale}`;
