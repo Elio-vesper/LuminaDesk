@@ -167,7 +167,7 @@ function buildFilmTrackMarkup(urls, opts) {
     })
     .join("");
 
-  return `<div class="film-track ${opts.stripClass}" style="animation-name:${animName};animation-duration:${dur}s;">${cells}</div>`;
+  return `<div class="film-track ${opts.stripClass}" data-film-anim="${animName}" data-film-dir="${opts.dir}" data-film-dur="${dur}" style="--film-anim:${animName};--film-dur:${dur}s;">${cells}</div>`;
 }
 
 export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstrip.lumina.local/") {
@@ -206,7 +206,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
           dir: "right",
           prefix: style === "B" ? "FUJI 200" : "PORTRA 400",
           holes: 9,
-          minPool: 9,
+          minPool: 6,
         })}
       </div>
       <div class="film-band film-band-bot">
@@ -219,7 +219,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
           dir: "left",
           prefix: style === "B" ? "MEMORY" : "KODAK 5219",
           holes: 9,
-          minPool: 9,
+          minPool: 6,
         })}
       </div>
       <div class="film-grain"></div>
@@ -239,7 +239,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
           dir: "left",
           prefix: "CINE 800T",
           holes: 10,
-          minPool: 9,
+          minPool: 6,
         })}
       </div>
       <div class="film-band film-band-diag-bot">
@@ -252,7 +252,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
           dir: "right",
           prefix: "PORTRA 400",
           holes: 10,
-          minPool: 9,
+          minPool: 6,
         })}
       </div>
       <div class="film-diag-glow"></div>

@@ -35,8 +35,10 @@ public sealed class StateHub : ApplicationContext
     private readonly TrayController _trayController;
 
     private readonly System.Windows.Forms.Timer _edgeHoverTimer;
+    private readonly System.Diagnostics.Stopwatch _bootSw = System.Diagnostics.Stopwatch.StartNew();
     private readonly string _osLocale;
     private readonly string _previewsCachePath;
+    private readonly string _bootLogPath;
     private CoreWebView2Environment? _webEnv;
     private string _uiDir = "";
     private bool _settingsInitialized;
@@ -47,15 +49,20 @@ public sealed class StateHub : ApplicationContext
     private volatile Dictionary<string, IReadOnlyList<DesktopEntryDto>> _cachedDesktopPreviews = new();
     private List<DockItemDto> _latestDockItems = new();
     private long _dockLastHoverTick;
+    private int _edgeTickCount;
+    private bool _lastDesktopOccluded;
     private bool _disposing;
 
     public StateHub()
     {
         _osLocale = CultureInfo.CurrentUICulture.Name;
-        _previewsCachePath = Path.Combine(
+        var localRoot = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "LuminaDesk",
-            "previews-cache.json");
+            "LuminaDesk");
+        _previewsCachePath = Path.Combine(localRoot, "previews-cache.json");
+        _bootLogPath = Path.Combine(localRoot, "boot-timing.log");
+        ResetBootLog();
+        LogBoot("ctor.start");
         _configStore = new ConfigStore();
         _desktopFolderService = new DesktopFolderService();
         _filmstripService = new FilmstripService();
@@ -64,15 +71,18 @@ public sealed class StateHub : ApplicationContext
             _osLocale,
             () => _desktopFolderService.BuildDefaultSeedApps(),
             () => _desktopFolderService.BuildFavoriteAppsSeed());
+        LogBoot("ctor.afterConfig");
 
         // Apply native shell visibility right away so Windows icons/taskbar never linger on login.
         _shellVisibility.SetNativeDesktopIconsHidden(GetModuleBool("hideNativeDesktopIcons", true));
         _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
+        LogBoot("ctor.afterShell");
 
         _islandForm = new IslandForm();
         _desktopForm = new DesktopCanvasForm();
         _dockForm = new DockForm();
         _settingsForm = new SettingsForm();
+        LogBoot("ctor.afterForms");
 
         RegisterHandleTracking(_islandForm);
         RegisterHandleTracking(_desktopForm);
@@ -87,13 +97,14 @@ public sealed class StateHub : ApplicationContext
         _mediaService = new MediaSessionService();
         _connectivityService = new ConnectivityStatusService();
         _cachedDesktopPreviews = LoadPreviewsCache();
+        LogBoot("ctor.afterServices");
 
         var resolvedLocale = Localization.ResolveLocale(_configStore.ReadLanguagePreference(), _osLocale);
         _settingsForm.UpdateTitle(resolvedLocale);
         bool initialDeskLocked = _config["desktop"]?["locked"]?.GetValue<bool>() ?? false;
         _trayController = new TrayController(
             resolvedLocale,
-            StartupManager.IsEnabled(),
+            false,
             initialDeskLocked,
             onOpenPanel: () => _islandForm.PostEvent("host.toggleDrawer"),
             onOpenSettings: () => RunOnUi(() => OpenSettingsWindow("island")),
@@ -106,11 +117,32 @@ public sealed class StateHub : ApplicationContext
             onResetAppearance: () => _islandForm.PostEvent("host.resetAppearance"),
             onExit: () => ShutdownCleanly());
 
-        _edgeHoverTimer = new System.Windows.Forms.Timer { Interval = 80 };
+        _edgeHoverTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _edgeHoverTimer.Tick += (_, _) => TickAutoHideEdges();
 
         WireEvents();
+        LogBoot("ctor.done");
         _ = StartAsync();
+    }
+
+    private void ResetBootLog()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(_bootLogPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(_bootLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] boot.begin\n");
+        }
+        catch { }
+    }
+
+    private void LogBoot(string stage)
+    {
+        try
+        {
+            File.AppendAllText(_bootLogPath, $"[+{_bootSw.ElapsedMilliseconds,6} ms] {stage}\n");
+        }
+        catch { }
     }
 
     private void RegisterHandleTracking(Form form)
@@ -200,11 +232,13 @@ public sealed class StateHub : ApplicationContext
         try
         {
             var uiDir = AssetExtractor.EnsureUiDirectory();
+            LogBoot("uiDir.ready");
             var userDataDir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "LuminaDesk",
                 "WebView2Data");
             var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+            LogBoot("webview2.env.ready");
             _webEnv = env;
             _uiDir = uiDir;
 
@@ -217,6 +251,7 @@ public sealed class StateHub : ApplicationContext
             await Task.WhenAll(
                 _desktopForm.InitializeSurfaceAsync(env, uiDir, "desktop.html", HandleRpcAsync),
                 _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync));
+            LogBoot("primary.surfaces.ready");
 
             ApplyModuleVisibility();
             _edgeHoverTimer.Start();
@@ -239,19 +274,31 @@ public sealed class StateHub : ApplicationContext
     {
         try
         {
+            // Give Desktop & Dynamic Island clean CPU headroom to paint Frame 1 before secondary boot work.
+            await Task.Delay(1200);
+            if (_disposing) return;
+
             await _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync);
             _notificationWatcher.Start();
             await _mediaService.StartAsync();
 
-            _ = Task.Run(() =>
+            _ = Task.Run(async () =>
             {
+                await Task.Delay(1500);
+                if (_disposing) return;
                 var snap = _runningAppsService.CaptureSnapshot();
                 _latestRunning = snap;
                 _islandForm.PostEvent("runningApps.changed", snap);
                 RunOnUi(() => RebuildAndPushDockItems());
             });
 
-            _ = RefreshDesktopPreviewsBackgroundAsync();
+            // Defer heavy Start Menu / shell icon rescan so startup never stutters.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(5000);
+                if (_disposing) return;
+                await RefreshDesktopPreviewsBackgroundAsync();
+            });
 
             var initialWatchFolder = _config["desktop"]?["filmstrip"]?["watchFolder"]?.GetValue<string>();
             if (!string.IsNullOrWhiteSpace(initialWatchFolder))
@@ -272,10 +319,23 @@ public sealed class StateHub : ApplicationContext
                 });
             }
 
-            // Defer icon self-healing so startup never blocks on COM/Shell extraction.
+            // Defer icon self-healing, startup check, and late Explorer desktop-icon hide retry.
+            _ = Task.Run(() =>
+            {
+                bool startupOn = StartupManager.IsEnabled();
+                RunOnUi(() => _trayController.SetStartupChecked(startupOn));
+            });
+
             _ = Task.Run(async () =>
             {
-                await Task.Delay(4000);
+                await Task.Delay(2500);
+                if (_disposing) return;
+                RunOnUi(() =>
+                {
+                    if (GetModuleBool("hideNativeDesktopIcons", true))
+                        _shellVisibility.SetNativeDesktopIconsHidden(true);
+                });
+                await Task.Delay(2500);
                 if (_disposing) return;
                 RunOnUi(() => _desktopFolderService.RefreshSavedAppIcons(_config));
             });
@@ -392,6 +452,8 @@ public sealed class StateHub : ApplicationContext
 
             case "desktop.init":
             {
+                LogBoot("desktop.init.rpc");
+                _lastDesktopOccluded = _fullscreenService.IsDesktopOccluded();
                 // Return cached previews immediately (<5ms) so filmstrip + clock + 3D cards paint on Frame 1;
                 // fresh shell scan runs asynchronously in background and pushes desktop.previewsReady.
                 return new
@@ -399,6 +461,7 @@ public sealed class StateHub : ApplicationContext
                     osLocale = _osLocale,
                     config = _config,
                     fullscreen = _latestFullscreen,
+                    desktopOccluded = _lastDesktopOccluded,
                     filmstripBaseUrl = $"https://{FilmstripService.VirtualHostName}/",
                     folderPreviews = _cachedDesktopPreviews,
                 };
@@ -1090,11 +1153,22 @@ public sealed class StateHub : ApplicationContext
     private void TickAutoHideEdges()
     {
         if (_disposing) return;
-        if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible)
+        _edgeTickCount++;
+        if (_edgeTickCount % 4 == 0)
         {
-            _desktopForm.SyncDesktopZOrder();
+            if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible)
+            {
+                _desktopForm.SyncDesktopZOrder();
+            }
+            _shellVisibility.EnforceTaskbarHiddenIfNeeded();
+
+            bool occluded = _fullscreenService.IsDesktopOccluded();
+            if (occluded != _lastDesktopOccluded)
+            {
+                _lastDesktopOccluded = occluded;
+                _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
+            }
         }
-        _shellVisibility.EnforceTaskbarHiddenIfNeeded();
         if (_latestFullscreen.IsFullscreen) return;
         var screen = Screen.PrimaryScreen;
         if (screen is null) return;

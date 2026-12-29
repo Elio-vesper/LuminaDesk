@@ -8,6 +8,7 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
 {
     private bool _inZSync;
     private bool _inputFocusMode;
+    private IntPtr _cachedDesktopShell;
 
     public DesktopCanvasForm()
     {
@@ -178,12 +179,20 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         return (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     }
 
-    private static IntPtr FindDesktopShellWindow()
+    private IntPtr FindDesktopShellWindow()
     {
+        if (_cachedDesktopShell != IntPtr.Zero &&
+            IsWindow(_cachedDesktopShell) &&
+            FindWindowEx(_cachedDesktopShell, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
+        {
+            return _cachedDesktopShell;
+        }
+
         var progman = FindWindow("Progman", null);
         if (progman != IntPtr.Zero &&
             FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero)
         {
+            _cachedDesktopShell = progman;
             return progman;
         }
 
@@ -198,7 +207,8 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
             return true;
         }, IntPtr.Zero);
 
-        return found != IntPtr.Zero ? found : progman;
+        _cachedDesktopShell = found != IntPtr.Zero ? found : progman;
+        return _cachedDesktopShell;
     }
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
@@ -237,6 +247,7 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
 
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);

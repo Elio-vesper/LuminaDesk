@@ -72,6 +72,32 @@ public sealed class FullscreenMonitorService : IDisposable
         return new FullscreenState(qunsFullscreen || rectFullscreen, isPresentation);
     }
 
+    public bool IsDesktopOccluded()
+    {
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || _ownHwndsProvider().Contains(fg)) return false;
+
+        var cls = GetClassNameString(fg);
+        if (ShellClasses.Contains(cls)) return false;
+
+        var screen = Screen.PrimaryScreen;
+        if (screen is null) return false;
+        if (IsZoomed(fg))
+        {
+            var fgScreen = Screen.FromHandle(fg);
+            if (fgScreen.Primary) return true;
+        }
+        if (GetWindowRect(fg, out var rect))
+        {
+            var b = screen.Bounds;
+            long interW = Math.Max(0, Math.Min(rect.Right, b.Right) - Math.Max(rect.Left, b.Left));
+            long interH = Math.Max(0, Math.Min(rect.Bottom, b.Bottom) - Math.Max(rect.Top, b.Top));
+            long screenArea = Math.Max(1L, (long)b.Width * b.Height);
+            if (interW * interH >= screenArea * 68 / 100) return true;
+        }
+        return false;
+    }
+
     public static bool IsBorderlessFullscreenRect(bool coversPrimary, bool hasStandardCaption, bool isMaximized)
     {
         return coversPrimary && !hasStandardCaption && !isMaximized;

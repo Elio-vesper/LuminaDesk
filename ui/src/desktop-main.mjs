@@ -140,6 +140,7 @@ export async function bootDesktopCanvas() {
     config: null,
     filmstripBaseUrl: "https://filmstrip.lumina.local/",
     isFullscreen: false,
+    isDesktopOccluded: false,
     lastFilmstripSig: "",
     lastFoldersSig: "",
     folderPreviews: {},
@@ -200,11 +201,59 @@ export async function bootDesktopCanvas() {
     return { hh, mm, timeStr: `${hh}:${mm}`, dateStr };
   }
 
+  let filmRafId = 0;
+  let filmLastTick = 0;
+  let filmTracks = [];
+
+  function stopFilmTicker() {
+    if (filmRafId) {
+      cancelAnimationFrame(filmRafId);
+      filmRafId = 0;
+    }
+  }
+
+  function startFilmTicker() {
+    if (filmRafId || !filmRootEl || filmRootEl.dataset.paused === "true" || filmTracks.length === 0) return;
+    filmLastTick = performance.now();
+    const step = (now) => {
+      filmRafId = 0;
+      if (!filmRootEl || filmRootEl.dataset.paused === "true" || filmTracks.length === 0) return;
+      // Cap filmstrip composition to ~48 FPS (20.8ms) so 240Hz monitors don't burn 5x redundant GPU flips.
+      const dt = now - filmLastTick;
+      if (dt >= 20) {
+        const clampedDt = Math.min(dt, 100) / 1000;
+        filmLastTick = now;
+        for (const tr of filmTracks) {
+          if (!tr.halfW) {
+            const w = tr.el.scrollWidth / 2;
+            if (w > 10) tr.halfW = w;
+            else continue;
+          }
+          const pxPerSec = tr.halfW / tr.dur;
+          tr.offset += clampedDt * pxPerSec * (tr.dir === "right" ? 1 : -1);
+          if (tr.dir === "right") {
+            while (tr.offset >= 0) tr.offset -= tr.halfW;
+          } else {
+            while (tr.offset <= -tr.halfW) tr.offset += tr.halfW;
+          }
+          tr.el.style.transform = `translate3d(${tr.offset.toFixed(1)}px, 0, 0)`;
+        }
+      }
+      filmRafId = requestAnimationFrame(step);
+    };
+    filmRafId = requestAnimationFrame(step);
+  }
+
   function syncFilmstripLayer() {
     if (!filmRootEl) return;
     const fsCfg = state.config?.desktop?.filmstrip || null;
+    const isActive = Boolean(fsCfg?.enabled && Array.isArray(fsCfg.photos) && fsCfg.photos.length > 0);
+    rootEl.dataset.filmActive = isActive ? "true" : "false";
     const shouldPause =
-      Boolean(fsCfg?.paused) || (fsCfg?.pauseOnFullscreen !== false && Boolean(state.isFullscreen));
+      !isActive ||
+      Boolean(fsCfg?.paused) ||
+      Boolean(state.isDesktopOccluded) ||
+      (fsCfg?.pauseOnFullscreen !== false && Boolean(state.isFullscreen));
     filmRootEl.dataset.paused = shouldPause ? "true" : "false";
 
     const sig = fsCfg?.enabled
@@ -217,9 +266,22 @@ export async function bootDesktopCanvas() {
         })
       : "off";
 
-    if (sig === state.lastFilmstripSig) return;
-    state.lastFilmstripSig = sig;
-    filmRootEl.innerHTML = buildFilmstripLayerHtml(fsCfg, state.filmstripBaseUrl);
+    if (sig !== state.lastFilmstripSig) {
+      state.lastFilmstripSig = sig;
+      stopFilmTicker();
+      filmRootEl.innerHTML = buildFilmstripLayerHtml(fsCfg, state.filmstripBaseUrl);
+      filmTracks = Array.from(filmRootEl.querySelectorAll(".film-track")).map((el, idx) => {
+        const dir = el.dataset.filmDir === "right" ? "right" : "left";
+        const dur = Math.max(12, Number(el.dataset.filmDur) || 70);
+        const halfW = el.scrollWidth / 2;
+        const offset = dir === "right" ? -(halfW > 10 ? halfW * 0.5 : 800) : -(idx * 140);
+        el.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
+        return { el, dir, dur, halfW: halfW > 10 ? halfW : 0, offset };
+      });
+    }
+
+    if (shouldPause) stopFilmTicker();
+    else startFilmTicker();
   }
 
   function renderEntryIcon(entry) {
@@ -886,6 +948,9 @@ export async function bootDesktopCanvas() {
         if (msg.event === "fullscreen.changed" && msg.payload) {
           state.isFullscreen = Boolean(msg.payload.isFullscreen);
           syncFilmstripLayer();
+        } else if (msg.event === "desktop.visibilityChanged" && msg.payload) {
+          state.isDesktopOccluded = msg.payload.visible === false;
+          syncFilmstripLayer();
         } else if (msg.event === "desktop.previewsReady" && msg.payload && typeof msg.payload === "object") {
           state.folderPreviews = { ...state.folderPreviews, ...msg.payload };
           if (!state.openFolderId && !state.eventModalOpen) render();
@@ -1431,6 +1496,7 @@ export async function bootDesktopCanvas() {
     state.config = init.config;
     if (init.filmstripBaseUrl) state.filmstripBaseUrl = init.filmstripBaseUrl;
     if (init.fullscreen) state.isFullscreen = Boolean(init.fullscreen.isFullscreen);
+    if (typeof init.desktopOccluded === "boolean") state.isDesktopOccluded = init.desktopOccluded;
     state.lastFoldersSig = JSON.stringify(state.config?.desktop?.folders || []);
     if (init.folderPreviews) state.folderPreviews = init.folderPreviews;
   }

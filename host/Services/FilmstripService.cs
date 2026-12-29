@@ -109,7 +109,7 @@ public sealed class FilmstripService : IDisposable
             }
 
             Rectangle cropRect = ComputeTrimLetterboxRect(rgbBmp);
-            const int maxSide = 960;
+            const int maxSide = 600;
             int outW = cropRect.Width;
             int outH = cropRect.Height;
             if (Math.Max(outW, outH) > maxSide)

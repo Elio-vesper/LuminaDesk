@@ -45,6 +45,7 @@ public sealed class RunningAppsService : IDisposable
 
     private readonly Func<HashSet<IntPtr>> _ownHwndsProvider;
     private readonly System.Threading.Timer _pollTimer;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _pidPathCache = new();
     private string _lastSig = "";
     private bool _disposed;
 
@@ -53,7 +54,7 @@ public sealed class RunningAppsService : IDisposable
     public RunningAppsService(Func<HashSet<IntPtr>> ownHwndsProvider)
     {
         _ownHwndsProvider = ownHwndsProvider;
-        _pollTimer = new System.Threading.Timer(_ => PollAndEmit(), null, 2000, 2000);
+        _pollTimer = new System.Threading.Timer(_ => PollAndEmit(), null, 3500, 4000);
     }
 
     public static bool IsSingleInstanceTrayWakeExe(string? exeKey)
@@ -89,7 +90,7 @@ public sealed class RunningAppsService : IDisposable
             GetWindowThreadProcessId(hwnd, out var pid);
             if (pid == 0) return true;
 
-            var exePath = TryGetProcessPath((int)pid);
+            var exePath = GetCachedProcessPath((int)pid);
             if (ProcessFilter.IsIgnoredSystemProcess(exePath)) return true;
             var exeKey = ProcessFilter.NormalizeExeKey(exePath);
 
@@ -132,7 +133,7 @@ public sealed class RunningAppsService : IDisposable
             try
             {
                 if (proc.SessionId != currentSessionId) continue;
-                var exePath = TryGetProcessPath(proc.Id);
+                var exePath = GetCachedProcessPath(proc.Id);
                 if (string.IsNullOrWhiteSpace(exePath)) continue;
 
                 var exeKey = ProcessFilter.NormalizeExeKey(exePath);
@@ -171,6 +172,12 @@ public sealed class RunningAppsService : IDisposable
         }
 
         return new RunningAppsSnapshot(windows, trayProcesses, phoneLinkActive);
+    }
+
+    private string GetCachedProcessPath(int pid)
+    {
+        if (_pidPathCache.Count > 512) _pidPathCache.Clear();
+        return _pidPathCache.GetOrAdd(pid, static p => TryGetProcessPath(p));
     }
 
     private void PollAndEmit()

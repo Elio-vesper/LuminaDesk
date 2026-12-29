@@ -39,7 +39,7 @@ public class FilmstripServiceTests
 
             using (var resultBmp = new Bitmap(outFile))
             {
-                Assert.True(Math.Max(resultBmp.Width, resultBmp.Height) <= 960);
+                Assert.True(Math.Max(resultBmp.Width, resultBmp.Height) <= 600);
                 // Top/bottom black bars should have been trimmed so aspect ratio is wider than 1200/800 (1.5)
                 Assert.True((double)resultBmp.Width / resultBmp.Height > 1.65);
             }

@@ -22,9 +22,9 @@ public sealed class ConnectivityStatusService : IDisposable
 
     public ConnectivityStatusService()
     {
-        var (up, label) = QueryWifiState();
-        _last = new ConnectivityStatusDto(up, false, false, label);
-        _timer = new System.Threading.Timer(_ => _ = PollAsync(), null, 800, 4000);
+        // Defer first network/radio probe off the startup UI thread.
+        _last = new ConnectivityStatusDto(true, false, false, "");
+        _timer = new System.Threading.Timer(_ => _ = PollAsync(), null, 1200, 5000);
     }
 
     public ConnectivityStatusDto Latest => _last;
