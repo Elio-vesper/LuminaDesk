@@ -1105,6 +1105,15 @@ public sealed class StateHub : ApplicationContext
                 runningByExe[k] = w;
             }
         }
+        var trayByExe = new Dictionary<string, TrayProcessDto>(StringComparer.OrdinalIgnoreCase);
+        foreach (var t in _latestRunning.TrayProcesses)
+        {
+            var k = ProcessFilter.NormalizeExeKey(t.ExePath);
+            if (!string.IsNullOrEmpty(k) && !trayByExe.ContainsKey(k))
+            {
+                trayByExe[k] = t;
+            }
+        }
 
         var pinnedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (_config["dock"]?["pinnedApps"] is JsonArray arr)
@@ -1124,8 +1133,9 @@ public sealed class StateHub : ApplicationContext
                 if (!pinnedKeys.Add(key)) continue;
 
                 runningByExe.TryGetValue(key, out var runWin);
+                trayByExe.TryGetValue(key, out var trayProc);
                 var icon = node?["iconDataUri"]?.GetValue<string>();
-                if (string.IsNullOrEmpty(icon)) icon = runWin?.IconDataUri ?? IconExtractor.ExtractDataUri(path);
+                if (string.IsNullOrEmpty(icon)) icon = runWin?.IconDataUri ?? trayProc?.IconDataUri ?? IconExtractor.ExtractDataUri(path);
 
                 items.Add(new DockItemDto(
                     Name: name,
@@ -1133,7 +1143,7 @@ public sealed class StateHub : ApplicationContext
                     ExeKey: key,
                     IconDataUri: icon ?? "",
                     Pinned: true,
-                    Running: runWin is not null,
+                    Running: runWin is not null || trayProc is not null,
                     WindowId: runWin?.WindowId));
             }
         }

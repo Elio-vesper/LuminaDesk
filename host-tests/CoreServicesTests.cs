@@ -196,10 +196,19 @@ public class CoreServicesTests
     public void RunningAppsService_FiltersInternalTrayAndMessageWindowsLikeWeChatTrayMessage()
     {
         Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("Qt51514WxTrayIconMessageWindowClass", "WxTrayIconMessageWindow"));
+        Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("Chrome_WidgetWin_0", ""));
+        Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("OleDdeWndClass", "DDE Server Window"));
         Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("IME", "Default IME"));
         Assert.True(RunningAppsService.IsIgnoredHiddenHelperWindow("MSCTFIME UI", "MSCTFIME UI"));
         Assert.False(RunningAppsService.IsIgnoredHiddenHelperWindow("Qt51514QWindowIcon", "微信"));
         Assert.False(RunningAppsService.IsIgnoredHiddenHelperWindow("Chrome_WidgetWin_1", "QQ"));
+
+        // Strictly accept real tray-hidden main windows while rejecting tray/helper shells
+        Assert.True(RunningAppsService.IsRealHiddenMainWindow("Qt51514QWindowIcon", "微信", unchecked((int)0x96C70000), 0x00000100, 1250, 1073));
+        Assert.True(RunningAppsService.IsRealHiddenMainWindow("Chrome_WidgetWin_1", "ChatGPT", 0x05070000, 0x00240100, 1707, 1067));
+        Assert.False(RunningAppsService.IsRealHiddenMainWindow("Qt51514WxTrayIconMessageWindowClass", "WxTrayIconMessageWindow", 0x04C00000, 0x00000100, 1280, 779));
+        Assert.False(RunningAppsService.IsRealHiddenMainWindow("Chrome_WidgetWin_0", "", 0x06CF0000, 0x00000100, 853, 513));
+        Assert.False(RunningAppsService.IsRealHiddenMainWindow("OleDdeWndClass", "DDE Server Window", unchecked((int)0x84000000), 0, 0, 0));
     }
 
     [Fact]

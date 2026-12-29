@@ -438,13 +438,18 @@ public sealed class RunningAppsService : IDisposable
         if (string.IsNullOrEmpty(className) && string.IsNullOrEmpty(title)) return false;
         if (className.Contains("TrayIcon", StringComparison.OrdinalIgnoreCase) ||
             className.Contains("MessageWindow", StringComparison.OrdinalIgnoreCase) ||
+            className.Equals("Chrome_WidgetWin_0", StringComparison.OrdinalIgnoreCase) ||
+            className.Equals("OleDdeWndClass", StringComparison.OrdinalIgnoreCase) ||
             className.Equals("IME", StringComparison.OrdinalIgnoreCase) ||
             className.StartsWith("MSCTFIME", StringComparison.OrdinalIgnoreCase) ||
+            className.StartsWith("GDI+ Hook", StringComparison.OrdinalIgnoreCase) ||
+            className.StartsWith(".NET-Broadcast", StringComparison.OrdinalIgnoreCase) ||
             className.Contains("Tooltip", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
         if (title.Contains("TrayIconMessageWindow", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("DDE Server Window", StringComparison.OrdinalIgnoreCase) ||
             title.Equals("Default IME", StringComparison.OrdinalIgnoreCase) ||
             title.Equals("MSCTFIME UI", StringComparison.OrdinalIgnoreCase))
         {
@@ -459,14 +464,37 @@ public sealed class RunningAppsService : IDisposable
     }
 
     /// <summary>
-    /// Focuses an existing running window cleanly WITHOUT blocking or deadlocking cross-process message queues.
-    /// When <paramref name="allowLaunchNew"/> is false (used by Dynamic Island "Running Apps"),
-    /// NEVER spawns duplicate instances of multi-instance apps — only wakes/focuses existing windows
-    /// (plus single-instance tray-wake signal strictly for known single-instance tray apps like WeChat/QQ/NetEase).
+    /// Strictly distinguishes a real application's tray-hidden main window (e.g., WeChat's Qt51514QWindowIcon,
+    /// ChatGPT/QQ/Bilibili's Chrome_WidgetWin_1) from invisible helper/tray/DDE/shadow windows.
+    /// </summary>
+    public static bool IsRealHiddenMainWindow(
+        string className,
+        string title,
+        int style,
+        int exStyle,
+        int width,
+        int height)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return false;
+        if (IsInternalTrayOrMessageWindow(className, title)) return false;
+        if ((exStyle & WS_EX_TOOLWINDOW) != 0) return false;
+        if (width < 240 || height < 160) return false;
+
+        bool hasAppWindow = (exStyle & WS_EX_APPWINDOW) != 0;
+        bool hasResizableFrameOrMinMax = (style & (WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) != 0;
+        return hasAppWindow || hasResizableFrameOrMinMax;
+    }
+
+    /// <summary>
+    /// Focuses an existing running window cleanly WITHOUT blocking cross-process message queues
+    /// and WITHOUT spawning duplicate app instances.
+    /// When <paramref name="allowLaunchNew"/> is false (Dynamic Island "Running Apps"),
+    /// NEVER calls Process.Start on an executable — strictly wakes the existing real window
+    /// (plus safe steam://open/main protocol only when Steam closed its window to tray).
     /// </summary>
     public bool ActivateApp(long? windowId, string? exePath, string? appUmid, bool allowLaunchNew = true)
     {
-        // 1. Direct HWND activation (strictly verify it is still alive, visible, and not an internal hidden message window)
+        // 1. Direct HWND activation (strictly verify it is alive and NOT an internal tray/helper window)
         if (windowId.HasValue && windowId.Value != 0)
         {
             var hwnd = new IntPtr(windowId.Value);
@@ -474,9 +502,10 @@ public sealed class RunningAppsService : IDisposable
             {
                 var cls = GetWindowClassName(hwnd);
                 var ttl = GetWindowTitle(hwnd);
-                if (!IsInternalTrayOrMessageWindow(cls, ttl) && (IsWindowVisible(hwnd) || IsCloaked(hwnd)))
+                if (!IsInternalTrayOrMessageWindow(cls, ttl))
                 {
                     ForceFocusWindow(hwnd);
+                    RequestImmediateRefresh();
                     return true;
                 }
             }
@@ -495,46 +524,64 @@ public sealed class RunningAppsService : IDisposable
 
         var targetKey = ProcessFilter.NormalizeExeKey(resolvedPath);
 
-        // 2. Smart existing window lookup (Tier 1 Visible/Minimized -> Tier 2 Cloaked).
-        // NEVER forcibly unhide arbitrary hidden (vis=False) windows of Qt/Electron tray apps
-        // (such as Weixin's Qt51514WxTrayIconMessageWindowClass), which exposes frozen dead windows!
+        // 2. Smart 3-tier existing window lookup:
+        //    Tier 1: Visible/Minimized window
+        //    Tier 2: Cloaked (virtual desktop) window
+        //    Tier 3: Strictly validated tray-hidden REAL main window (NEVER WxTrayIconMessageWindow / Chrome_WidgetWin_0 / DDE)
         if (!string.IsNullOrEmpty(targetKey))
         {
             var existingWin = FindBestWindowByExeKey(targetKey);
             if (existingWin != IntPtr.Zero)
             {
                 ForceFocusWindow(existingWin);
+                RequestImmediateRefresh();
                 return true;
             }
         }
 
-        // 3. When invoked from "Running Apps" (allowLaunchNew == false), ONLY send a single-instance
-        // tray wake-up call for verified single-instance tray apps whose tray UI wakes itself via IPC.
-        bool canStartProcess = allowLaunchNew || IsSingleInstanceTrayWakeExe(targetKey);
-        if (canStartProcess)
+        // 3. Special safe protocol wake for Steam (Steam destroys its main HWND when closed to tray;
+        //    steam://open/main brings up the existing Steam client without spawning a duplicate).
+        if (!allowLaunchNew)
         {
-            string launchPath = !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath)
-                ? exePath.Trim()
-                : resolvedPath;
-            if (!string.IsNullOrWhiteSpace(launchPath) && File.Exists(launchPath))
+            if (targetKey.Equals("steam.exe", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = launchPath,
-                        UseShellExecute = true,
-                    });
+                    Process.Start(new ProcessStartInfo { FileName = "steam://open/main", UseShellExecute = true });
+                    RequestImmediateRefresh();
                     return true;
                 }
                 catch
                 {
-                    // Fall through.
+                    return false;
                 }
+            }
+            // NEVER spawn a new executable when invoked from "Running Apps"!
+            return false;
+        }
+
+        // 4. Launch new app ONLY when allowLaunchNew == true (e.g. clicking an unlaunched pinned app on Dock)
+        string launchPath = !string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath)
+            ? exePath.Trim()
+            : resolvedPath;
+        if (!string.IsNullOrWhiteSpace(launchPath) && File.Exists(launchPath))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = launchPath,
+                    UseShellExecute = true,
+                });
+                return true;
+            }
+            catch
+            {
+                // Fall through.
             }
         }
 
-        if (allowLaunchNew && IsSafeAppUmid(appUmid))
+        if (IsSafeAppUmid(appUmid))
         {
             try
             {
@@ -631,9 +678,8 @@ public sealed class RunningAppsService : IDisposable
     /// Searches for the best existing window belonging to <paramref name="targetExeKey"/>:
     /// Tier 1: Visible, non-cloaked app window (including minimized taskbar windows).
     /// Tier 2: Cloaked (virtual desktop) titled app window.
-    /// Hidden (vis=False) tray/helper windows are intentionally skipped to prevent exposing dead
-    /// Qt/Electron message windows (e.g. Weixin's WxTrayIconMessageWindow); single-instance tray apps
-    /// are cleanly woken via their own executable IPC instead.
+    /// Tier 3: Strictly validated tray-hidden REAL main window (filters out WxTrayIconMessageWindow,
+    ///         Chrome_WidgetWin_0, OleDdeWndClass, tooltips, and small helper windows).
     /// </summary>
     private IntPtr FindBestWindowByExeKey(string targetExeKey)
     {
@@ -642,6 +688,8 @@ public sealed class RunningAppsService : IDisposable
 
         IntPtr tier1Visible = IntPtr.Zero;
         IntPtr tier2Cloaked = IntPtr.Zero;
+        IntPtr tier3HiddenMain = IntPtr.Zero;
+        long tier3Area = 0;
 
         EnumWindows((hwnd, _) =>
         {
@@ -677,10 +725,31 @@ public sealed class RunningAppsService : IDisposable
             {
                 tier2Cloaked = hwnd;
             }
+            else if (!visible)
+            {
+                var style = GetWindowLong(hwnd, GWL_STYLE);
+                int w = 0, h = 0;
+                if (GetWindowRect(hwnd, out var r))
+                {
+                    w = r.Right - r.Left;
+                    h = r.Bottom - r.Top;
+                }
+                if (IsRealHiddenMainWindow(cls, title, style, exStyle, w, h))
+                {
+                    long area = (long)w * h;
+                    if (area > tier3Area)
+                    {
+                        tier3Area = area;
+                        tier3HiddenMain = hwnd;
+                    }
+                }
+            }
             return true;
         }, IntPtr.Zero);
 
-        return tier1Visible != IntPtr.Zero ? tier1Visible : tier2Cloaked;
+        if (tier1Visible != IntPtr.Zero) return tier1Visible;
+        if (tier2Cloaked != IntPtr.Zero) return tier2Cloaked;
+        return tier3HiddenMain;
     }
 
     /// <summary>
@@ -808,6 +877,8 @@ public sealed class RunningAppsService : IDisposable
     private const int WS_CAPTION = 0x00C00000;
     private const int WS_SYSMENU = 0x00080000;
     private const int WS_THICKFRAME = 0x00040000;
+    private const int WS_MINIMIZEBOX = 0x00020000;
+    private const int WS_MAXIMIZEBOX = 0x00010000;
     private const int WS_EX_TOOLWINDOW = 0x00000080;
     private const int WS_EX_APPWINDOW = 0x00040000;
     private const uint GW_OWNER = 4;
