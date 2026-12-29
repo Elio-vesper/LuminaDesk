@@ -886,6 +886,9 @@ export async function bootDesktopCanvas() {
         if (msg.event === "fullscreen.changed" && msg.payload) {
           state.isFullscreen = Boolean(msg.payload.isFullscreen);
           syncFilmstripLayer();
+        } else if (msg.event === "desktop.previewsReady" && msg.payload && typeof msg.payload === "object") {
+          state.folderPreviews = { ...state.folderPreviews, ...msg.payload };
+          if (!state.openFolderId && !state.eventModalOpen) render();
         } else if (msg.event === "config.changed" && msg.payload) {
           state.config = msg.payload;
           const nextSig = JSON.stringify(state.config?.desktop?.folders || []);

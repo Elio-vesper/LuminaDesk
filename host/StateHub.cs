@@ -36,13 +36,15 @@ public sealed class StateHub : ApplicationContext
 
     private readonly System.Windows.Forms.Timer _edgeHoverTimer;
     private readonly string _osLocale;
+    private readonly string _previewsCachePath;
     private CoreWebView2Environment? _webEnv;
     private string _uiDir = "";
     private bool _settingsInitialized;
     private JsonObject _config;
     private volatile HashSet<IntPtr> _ownHwndsSnapshot = new();
-    private volatile RunningAppsSnapshot _latestRunning;
+    private volatile RunningAppsSnapshot _latestRunning = new(Array.Empty<WindowAppDto>(), Array.Empty<TrayProcessDto>(), false);
     private volatile FullscreenState _latestFullscreen = new(false, false);
+    private volatile Dictionary<string, IReadOnlyList<DesktopEntryDto>> _cachedDesktopPreviews = new();
     private List<DockItemDto> _latestDockItems = new();
     private long _dockLastHoverTick;
     private bool _disposing;
@@ -50,6 +52,10 @@ public sealed class StateHub : ApplicationContext
     public StateHub()
     {
         _osLocale = CultureInfo.CurrentUICulture.Name;
+        _previewsCachePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LuminaDesk",
+            "previews-cache.json");
         _configStore = new ConfigStore();
         _desktopFolderService = new DesktopFolderService();
         _filmstripService = new FilmstripService();
@@ -58,7 +64,10 @@ public sealed class StateHub : ApplicationContext
             _osLocale,
             () => _desktopFolderService.BuildDefaultSeedApps(),
             () => _desktopFolderService.BuildFavoriteAppsSeed());
-        _desktopFolderService.RefreshSavedAppIcons(_config);
+
+        // Apply native shell visibility right away so Windows icons/taskbar never linger on login.
+        _shellVisibility.SetNativeDesktopIconsHidden(GetModuleBool("hideNativeDesktopIcons", true));
+        _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
 
         _islandForm = new IslandForm();
         _desktopForm = new DesktopCanvasForm();
@@ -77,7 +86,7 @@ public sealed class StateHub : ApplicationContext
         _fullscreenService = new FullscreenMonitorService(ownHwnds);
         _mediaService = new MediaSessionService();
         _connectivityService = new ConnectivityStatusService();
-        _latestRunning = _runningAppsService.CaptureSnapshot();
+        _cachedDesktopPreviews = LoadPreviewsCache();
 
         var resolvedLocale = Localization.ResolveLocale(_configStore.ReadLanguagePreference(), _osLocale);
         _settingsForm.UpdateTitle(resolvedLocale);
@@ -199,39 +208,21 @@ public sealed class StateHub : ApplicationContext
             _webEnv = env;
             _uiDir = uiDir;
 
-            // Show base forms cleanly before initializing WebView2
-            _islandForm.Show();
+            // Phase 1: Show and initialize primary visible surfaces FIRST (Desktop + Dynamic Island).
+            // Settings stays lazy-initialized on demand; Dock initializes immediately afterward.
             _desktopForm.Show();
             _desktopForm.SendToDesktopBottom();
+            _islandForm.Show();
 
             await Task.WhenAll(
-                _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync),
                 _desktopForm.InitializeSurfaceAsync(env, uiDir, "desktop.html", HandleRpcAsync),
-                _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync),
-                _settingsForm.InitializeSurfaceAsync(env, uiDir, "settings.html", HandleRpcAsync));
-            _settingsInitialized = true;
+                _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync));
 
-            _notificationWatcher.Start();
-            await _mediaService.StartAsync();
-
-            var initialWatchFolder = _config["desktop"]?["filmstrip"]?["watchFolder"]?.GetValue<string>();
-            if (!string.IsNullOrWhiteSpace(initialWatchFolder))
-            {
-                _filmstripService.ConfigureFolderWatcher(initialWatchFolder);
-                var synced = _filmstripService.ScanFolderImages(initialWatchFolder);
-                if (synced.Count > 0)
-                {
-                    var clone = (JsonObject)_config.DeepClone();
-                    if (FilmstripService.MergePhotosIntoConfig(clone, synced) > 0)
-                    {
-                        SaveAndBroadcastConfig(clone, null);
-                    }
-                }
-            }
-
-            RebuildAndPushDockItems();
             ApplyModuleVisibility();
             _edgeHoverTimer.Start();
+
+            // Phase 2: Background services + Dock surface (non-blocking for instant desktop first paint).
+            _ = InitializeSecondarySurfacesAndServicesAsync(env, uiDir);
         }
         catch (Exception ex)
         {
@@ -244,6 +235,107 @@ public sealed class StateHub : ApplicationContext
         }
     }
 
+    private async Task InitializeSecondarySurfacesAndServicesAsync(CoreWebView2Environment env, string uiDir)
+    {
+        try
+        {
+            await _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync);
+            _notificationWatcher.Start();
+            await _mediaService.StartAsync();
+
+            _ = Task.Run(() =>
+            {
+                var snap = _runningAppsService.CaptureSnapshot();
+                _latestRunning = snap;
+                _islandForm.PostEvent("runningApps.changed", snap);
+                RunOnUi(() => RebuildAndPushDockItems());
+            });
+
+            _ = RefreshDesktopPreviewsBackgroundAsync();
+
+            var initialWatchFolder = _config["desktop"]?["filmstrip"]?["watchFolder"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(initialWatchFolder))
+            {
+                _filmstripService.ConfigureFolderWatcher(initialWatchFolder);
+                _ = Task.Run(() =>
+                {
+                    var synced = _filmstripService.ScanFolderImages(initialWatchFolder);
+                    if (synced.Count == 0) return;
+                    RunOnUi(() =>
+                    {
+                        var clone = (JsonObject)_config.DeepClone();
+                        if (FilmstripService.MergePhotosIntoConfig(clone, synced) > 0)
+                        {
+                            SaveAndBroadcastConfig(clone, null);
+                        }
+                    });
+                });
+            }
+
+            // Defer icon self-healing so startup never blocks on COM/Shell extraction.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(4000);
+                if (_disposing) return;
+                RunOnUi(() => _desktopFolderService.RefreshSavedAppIcons(_config));
+            });
+        }
+        catch
+        {
+            // Keep primary surfaces alive even if secondary initialization hits transient boot errors.
+        }
+    }
+
+    private async Task RefreshDesktopPreviewsBackgroundAsync()
+    {
+        try
+        {
+            var fresh = await Task.Run(BuildDesktopFolderPreviews);
+            if (_disposing) return;
+            _cachedDesktopPreviews = fresh;
+            SavePreviewsCache(fresh);
+            _desktopForm.PostEvent("desktop.previewsReady", fresh);
+        }
+        catch { }
+    }
+
+    private Dictionary<string, IReadOnlyList<DesktopEntryDto>> LoadPreviewsCache()
+    {
+        try
+        {
+            if (!File.Exists(_previewsCachePath)) return new Dictionary<string, IReadOnlyList<DesktopEntryDto>>();
+            var raw = File.ReadAllText(_previewsCachePath);
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, List<DesktopEntryDto>>>(
+                raw,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (parsed is null) return new Dictionary<string, IReadOnlyList<DesktopEntryDto>>();
+            return parsed.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<DesktopEntryDto>)kv.Value);
+        }
+        catch
+        {
+            return new Dictionary<string, IReadOnlyList<DesktopEntryDto>>();
+        }
+    }
+
+    private void SavePreviewsCache(Dictionary<string, IReadOnlyList<DesktopEntryDto>> previews)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(_previewsCachePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var compact = previews.ToDictionary(
+                kv => kv.Key,
+                kv => kv.Value.Take(12).ToList());
+            var json = JsonSerializer.Serialize(
+                compact,
+                new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            var tmp = _previewsCachePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, _previewsCachePath, overwrite: true);
+        }
+        catch { }
+    }
+
     private async Task<object?> HandleRpcAsync(WebSurfaceForm sender, string cmd, JsonObject payload)
     {
         switch (cmd)
@@ -251,19 +343,31 @@ public sealed class StateHub : ApplicationContext
             case "init":
             {
                 var mon = GetPrimaryMonitorDto();
-                var media = await _mediaService.GetSnapshotAsync();
-                var connectivity = await _connectivityService.QueryNowAsync();
-                _latestRunning = _runningAppsService.CaptureSnapshot();
-                _latestFullscreen = _fullscreenService.QueryNow();
+                // Push live WinRT connectivity/media/running snapshots asynchronously so the Island capsule renders immediately.
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var conn = await _connectivityService.QueryNowAsync();
+                        _islandForm.PostEvent("connectivity.changed", conn);
+                    }
+                    catch { }
+                    try
+                    {
+                        var media = await _mediaService.GetSnapshotAsync();
+                        _islandForm.PostEvent("media.changed", media);
+                    }
+                    catch { }
+                });
                 return new
                 {
                     config = _config,
                     osLocale = _osLocale,
                     primaryMonitor = mon,
-                    discoveredNotificationApps = _notificationWatcher.DiscoverApps(),
+                    discoveredNotificationApps = Array.Empty<object>(),
                     runningApps = _latestRunning,
-                    mediaSessions = media,
-                    connectivity,
+                    mediaSessions = Array.Empty<object>(),
+                    connectivity = new { wifiAvailable = true, wifiOn = true, bluetoothAvailable = true, bluetoothOn = false },
                     fullscreen = _latestFullscreen,
                     startupEnabled = StartupManager.IsEnabled(),
                     transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
@@ -288,13 +392,15 @@ public sealed class StateHub : ApplicationContext
 
             case "desktop.init":
             {
+                // Return cached previews immediately (<5ms) so filmstrip + clock + 3D cards paint on Frame 1;
+                // fresh shell scan runs asynchronously in background and pushes desktop.previewsReady.
                 return new
                 {
                     osLocale = _osLocale,
                     config = _config,
                     fullscreen = _latestFullscreen,
                     filmstripBaseUrl = $"https://{FilmstripService.VirtualHostName}/",
-                    folderPreviews = BuildDesktopFolderPreviews(),
+                    folderPreviews = _cachedDesktopPreviews,
                 };
             }
 

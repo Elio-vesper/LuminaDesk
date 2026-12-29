@@ -44,6 +44,19 @@ public class CoreServicesTests
     }
 
     [Fact]
+    public void StartupManager_BuildFastLogonTaskXmlSetsZeroDelayBatterySafeAndHighPriority()
+    {
+        var xml = StartupManager.BuildFastLogonTaskXml(@"D:\Apps\LuminaDesk\LuminaDesk.exe", @"PC\User");
+        Assert.Contains("<Delay>PT0S</Delay>", xml);
+        Assert.Contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>", xml);
+        Assert.Contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>", xml);
+        Assert.Contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", xml);
+        Assert.Contains("<Priority>4</Priority>", xml);
+        Assert.Contains(@"<Command>""D:\Apps\LuminaDesk\LuminaDesk.exe""</Command>", xml);
+        Assert.Contains(@"<WorkingDirectory>D:\Apps\LuminaDesk</WorkingDirectory>", xml);
+    }
+
+    [Fact]
     public void ConfigStore_SavesAtomicallyAndRecoversFromCorruptJson()
     {
         var dir = Path.Combine(Path.GetTempPath(), "luminadesk-cfg-" + Guid.NewGuid().ToString("N"));
