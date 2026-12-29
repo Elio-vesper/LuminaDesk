@@ -476,6 +476,7 @@ export async function bootSettingsApp() {
     };
     const photos = Array.isArray(fs.photos) ? fs.photos : [];
     const speedPct = Math.round((Number(fs.speed) || 1.0) * 100);
+    const scalePct = Math.round((Number(fs.scale) || 1.0) * 100);
 
     return `
       <h1 class="set-page-title">${esc(t(locale, "secFilmstrip"))}</h1>
@@ -515,13 +516,22 @@ export async function bootSettingsApp() {
       </div>
 
       <div class="set-card set-card-pad">
-        <label class="set-slider-block">
-          <span class="set-slider-head">
-            <span>${esc(t(locale, "filmSpeedLabel"))}</span>
-            <span class="set-slider-val" data-readout="filmSpeed">${(speedPct / 100).toFixed(1)}×</span>
-          </span>
-          <input type="range" class="set-range" data-slider="filmSpeed" min="40" max="220" step="10" value="${speedPct}" />
-        </label>
+        <div class="set-sliders-2col">
+          <label class="set-slider-block">
+            <span class="set-slider-head">
+              <span>${esc(t(locale, "filmScaleLabel"))}</span>
+              <span class="set-slider-val" data-readout="filmScale">${scalePct}%</span>
+            </span>
+            <input type="range" class="set-range" data-slider="filmScale" min="75" max="145" step="5" value="${scalePct}" />
+          </label>
+          <label class="set-slider-block">
+            <span class="set-slider-head">
+              <span>${esc(t(locale, "filmSpeedLabel"))}</span>
+              <span class="set-slider-val" data-readout="filmSpeed">${(speedPct / 100).toFixed(1)}×</span>
+            </span>
+            <input type="range" class="set-range" data-slider="filmSpeed" min="40" max="220" step="10" value="${speedPct}" />
+          </label>
+        </div>
       </div>
 
       <div class="set-card set-card-pad">
@@ -1118,6 +1128,14 @@ export async function bootSettingsApp() {
         scheduleSave({ ...state.config, desktop: { ...state.config.desktop, filmstrip: { ...fs, speed } } });
         const sr = rootEl.querySelector('[data-readout="filmSpeed"]');
         if (sr) sr.textContent = `${speed.toFixed(1)}×`;
+        return;
+      }
+      else if (k === "filmScale") {
+        const scale = Math.round(val) / 100;
+        const fs = state.config.desktop.filmstrip || {};
+        scheduleSave({ ...state.config, desktop: { ...state.config.desktop, filmstrip: { ...fs, scale } } });
+        const sr = rootEl.querySelector('[data-readout="filmScale"]');
+        if (sr) sr.textContent = `${Math.round(scale * 100)}%`;
         return;
       }
       else if (k === "hue" || k === "sat" || k === "light") {

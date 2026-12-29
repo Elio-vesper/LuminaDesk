@@ -22,12 +22,12 @@ public class FilmstripServiceTests
         try
         {
             var imgPath = Path.Combine(srcDir, "sample.jpg");
-            using (var bmp = new Bitmap(900, 600))
+            using (var bmp = new Bitmap(1200, 800))
             {
                 using var g = Graphics.FromImage(bmp);
                 g.Clear(Color.Black);
                 using var brush = new SolidBrush(Color.FromArgb(220, 150, 170));
-                g.FillRectangle(brush, 0, 60, 900, 480); // 60px black bars top & bottom
+                g.FillRectangle(brush, 0, 80, 1200, 640); // 80px black bars top & bottom
                 bmp.Save(imgPath, ImageFormat.Jpeg);
             }
 
@@ -39,8 +39,8 @@ public class FilmstripServiceTests
 
             using (var resultBmp = new Bitmap(outFile))
             {
-                Assert.True(Math.Max(resultBmp.Width, resultBmp.Height) <= 760);
-                // Top/bottom black bars should have been trimmed so aspect ratio is wider than 900/600 (1.5)
+                Assert.True(Math.Max(resultBmp.Width, resultBmp.Height) <= 960);
+                // Top/bottom black bars should have been trimmed so aspect ratio is wider than 1200/800 (1.5)
                 Assert.True((double)resultBmp.Width / resultBmp.Height > 1.65);
             }
 

@@ -212,6 +212,7 @@ export async function bootDesktopCanvas() {
           e: true,
           s: fsCfg.style || "C",
           v: fsCfg.speed || 1,
+          z: fsCfg.scale || 1,
           p: (fsCfg.photos || []).map((x) => x?.fileName || x?.url || ""),
         })
       : "off";

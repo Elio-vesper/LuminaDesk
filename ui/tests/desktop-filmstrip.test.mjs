@@ -60,6 +60,21 @@ test("buildFilmstripLayerHtml builds diagonal style C and returns empty when dis
   assert.match(html, /https:\/\/filmstrip\.lumina\.local\/p1\.jpg/);
   assert.match(html, /luminaFilmScrollLeft/);
   assert.match(html, /luminaFilmScrollRight/);
+  assert.match(html, /width:392px;/);
+  assert.match(html, /height:276px;/);
+
+  const bigger = buildFilmstripLayerHtml(
+    {
+      enabled: true,
+      style: "C",
+      speed: 1.0,
+      scale: 1.25,
+      photos: [{ fileName: "p1.jpg" }],
+    },
+    "https://filmstrip.lumina.local/",
+  );
+  assert.match(bigger, /width:490px;/);
+  assert.match(bigger, /height:345px;/);
 });
 
 test("normalizeConfig preserves defaults and sanitizes filmstrip, clock, UI font, and loveTimer fields", () => {

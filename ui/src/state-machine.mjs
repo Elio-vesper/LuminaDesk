@@ -58,6 +58,7 @@ export const DEFAULT_CONFIG = Object.freeze({
         enabled: false,
         style: "C",
         speed: 1.0,
+        scale: 1.0,
         paused: false,
         pauseOnFullscreen: true,
         watchFolder: "",
@@ -222,6 +223,7 @@ export function normalizeConfig(raw) {
         enabled: Boolean(rawDesk.filmstrip?.enabled),
         style: ["A", "B", "C", "D"].includes(rawDesk.filmstrip?.style) ? rawDesk.filmstrip.style : "C",
         speed: clampNum(rawDesk.filmstrip?.speed, 0.4, 2.2, 1.0, 2),
+        scale: clampNum(rawDesk.filmstrip?.scale, 0.75, 1.45, 1.0, 2),
         paused: Boolean(rawDesk.filmstrip?.paused),
         pauseOnFullscreen:
           typeof rawDesk.filmstrip?.pauseOnFullscreen === "boolean"

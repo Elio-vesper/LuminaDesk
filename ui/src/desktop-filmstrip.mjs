@@ -186,6 +186,8 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
 
   const style = ["A", "B", "C", "D"].includes(filmstripCfg.style) ? filmstripCfg.style : "C";
   const speed = Math.max(0.3, Math.min(2.5, Number(filmstripCfg.speed) || 1.0));
+  const scale = Math.max(0.75, Math.min(1.45, Number(filmstripCfg.scale) || 1.0));
+  const sc = (px) => Math.round(px * scale);
   const half = Math.max(1, Math.ceil(urls.length / 2));
   const topSet = urls.slice(0, half);
   const botSet = urls.length > 1 ? urls.slice(half) : urls;
@@ -197,27 +199,27 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
       <div class="film-band film-band-top">
         ${buildFilmTrackMarkup(topSet, {
           stripClass,
-          cellW: 256,
-          cellH: 158,
-          baseDur: 64,
+          cellW: sc(356),
+          cellH: sc(244),
+          baseDur: 78,
           speed,
           dir: "right",
           prefix: style === "B" ? "FUJI 200" : "PORTRA 400",
-          holes: 8,
-          minPool: 10,
+          holes: 9,
+          minPool: 9,
         })}
       </div>
       <div class="film-band film-band-bot">
         ${buildFilmTrackMarkup(botSet, {
           stripClass,
-          cellW: 256,
-          cellH: 158,
-          baseDur: 70,
+          cellW: sc(356),
+          cellH: sc(244),
+          baseDur: 84,
           speed,
           dir: "left",
           prefix: style === "B" ? "MEMORY" : "KODAK 5219",
-          holes: 8,
-          minPool: 10,
+          holes: 9,
+          minPool: 9,
         })}
       </div>
       <div class="film-grain"></div>
@@ -230,27 +232,27 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
       <div class="film-band film-band-diag-top">
         ${buildFilmTrackMarkup(topSet, {
           stripClass: "film-strip-dark",
-          cellW: 274,
-          cellH: 174,
-          baseDur: 68,
+          cellW: sc(392),
+          cellH: sc(276),
+          baseDur: 82,
           speed,
           dir: "left",
           prefix: "CINE 800T",
-          holes: 9,
-          minPool: 10,
+          holes: 10,
+          minPool: 9,
         })}
       </div>
       <div class="film-band film-band-diag-bot">
         ${buildFilmTrackMarkup(botSet, {
           stripClass: "film-strip-dark",
-          cellW: 274,
-          cellH: 174,
-          baseDur: 62,
+          cellW: sc(392),
+          cellH: sc(276),
+          baseDur: 76,
           speed,
           dir: "right",
           prefix: "PORTRA 400",
-          holes: 9,
-          minPool: 10,
+          holes: 10,
+          minPool: 9,
         })}
       </div>
       <div class="film-diag-glow"></div>
@@ -264,13 +266,13 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
     <div class="film-band film-band-wide">
       ${buildFilmTrackMarkup(urls, {
         stripClass: "film-strip-dark",
-        cellW: 400,
-        cellH: 560,
-        baseDur: 126,
+        cellW: sc(480),
+        cellH: sc(650),
+        baseDur: 138,
         speed,
         dir: "left",
         prefix: "PANAVISION 35",
-        holes: 12,
+        holes: 13,
         minPool: 8,
       })}
     </div>
