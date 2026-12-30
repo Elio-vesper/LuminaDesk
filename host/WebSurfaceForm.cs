@@ -15,6 +15,7 @@ public abstract class WebSurfaceForm : Form
 
     protected readonly WebView2 WebView;
     private bool _webReady;
+    public event Action<string>? SurfaceFailed;
     private long _lastActivityTick = Environment.TickCount64;
     private long _lastMemoryReclaimTick;
     private readonly List<string> _queuedEvents = new();
@@ -107,7 +108,8 @@ public abstract class WebSurfaceForm : Form
         }
         DisableSystemTransitions(Handle);
 
-        await WebView.EnsureCoreWebView2Async(env);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await WebView.EnsureCoreWebView2Async(env).WaitAsync(deadline.Token);
         var core = WebView.CoreWebView2;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -124,18 +126,53 @@ public abstract class WebSurfaceForm : Form
             CoreWebView2HostResourceAccessKind.Allow);
 
         core.WebMessageReceived += OnWebMessageReceived;
+        var navigated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        core.ProcessFailed += (_, failure) =>
+        {
+            if (failure.ProcessFailedKind != CoreWebView2ProcessFailedKind.BrowserProcessExited &&
+                failure.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+            _webReady = false;
+            string reason = $"{entryHtml}: {failure.ProcessFailedKind}";
+            navigated.TrySetException(new InvalidOperationException(reason));
+            SurfaceFailed?.Invoke(reason);
+        };
         core.NavigationCompleted += (_, navArgs) =>
         {
-            if (!navArgs.IsSuccess) return;
+            if (!navArgs.IsSuccess || navArgs.HttpStatusCode >= 400)
+            {
+                _webReady = false;
+                var reason = $"{entryHtml}: {navArgs.WebErrorStatus} (HTTP {navArgs.HttpStatusCode})";
+                navigated.TrySetException(new InvalidOperationException(reason));
+                SurfaceFailed?.Invoke(reason);
+                return;
+            }
             _webReady = true;
             foreach (var raw in _queuedEvents)
             {
                 try { WebView.CoreWebView2?.PostWebMessageAsJson(raw); } catch { }
             }
             _queuedEvents.Clear();
+            navigated.TrySetResult();
         };
 
         core.Navigate($"https://lumina.local/{entryHtml}");
+        await navigated.Task.WaitAsync(deadline.Token);
+        // Navigation alone can succeed even when the bundle is missing. Wait for the
+        // actual application root to render before replacing any part of the Windows shell.
+        string selector = entryHtml switch
+        {
+            "index.html" => "island-root", "desktop.html" => "desktop-root",
+            "dock.html" => "dock-root", "settings.html" => "settings-root",
+            _ => throw new InvalidOperationException($"Unknown surface: {entryHtml}")
+        };
+        while (!deadline.IsCancellationRequested)
+        {
+            var rendered = await core.ExecuteScriptAsync($"Boolean(document.getElementById('{selector}')?.childElementCount)")
+                .WaitAsync(deadline.Token);
+            if (rendered == "true" && _webReady) return;
+            await Task.Delay(125, deadline.Token);
+        }
+        throw new TimeoutException($"{entryHtml}: first render timed out");
     }
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

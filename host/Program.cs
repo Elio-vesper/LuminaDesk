@@ -9,12 +9,18 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        // Zero-WebView2 native supervisor mode: waits for Explorer, launches LuminaDesk UI,
-        // and guarantees taskbar/desktop-icon restoration + crash recovery.
-        if (args.Any(a => string.Equals(a, "--watchdog", StringComparison.OrdinalIgnoreCase)))
+        if (args.Any(a => a.Equals("--enable-startup", StringComparison.OrdinalIgnoreCase)))
         {
-            return WatchdogSupervisor.Run();
+            try { StartupManager.SetEnabled(true); return 0; } catch { return 1; }
         }
+
+        // Interactive double-click and the logon entry use exactly the same supervisor.
+        // The token names an ephemeral heartbeat for only its directly-created child.
+        if (args.Length != 2 || !args[0].Equals("--ui", StringComparison.OrdinalIgnoreCase)
+            || !Guid.TryParseExact(args[1], "N", out _))
+            return WatchdogSupervisor.Run();
+        try { WatchdogSupervisor.ConnectHealth(args[1]); }
+        catch (WaitHandleCannotBeOpenedException) { return 1; }
 
         using var mutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
@@ -25,6 +31,6 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         using var hub = new StateHub();
         Application.Run(hub);
-        return 0;
+        return Environment.ExitCode;
     }
 }

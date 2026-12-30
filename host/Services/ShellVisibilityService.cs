@@ -6,9 +6,82 @@ namespace LuminaDesk.Services;
 
 public sealed class ShellVisibilityService
 {
+    // Each lease contains only Explorer windows that were visible before this process
+    // changed them. A session-specific journal lets our supervisor undo *our* changes.
+    private readonly object _gate = new();
+    private readonly Dictionary<long, uint> _leases = new();
     private bool _weHidTaskbar;
-    private bool _weHidDesktopIcons;
     private bool _wantDesktopIconsHidden;
+    private static readonly int CurrentSessionId = ReadSession();
+    private static int ReadSession() { using var p = Process.GetCurrentProcess(); return p.SessionId; }
+    private static string LeaseFile(int owner) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "LuminaDesk", $"shell-{CurrentSessionId}-{owner}.json");
+
+    private bool SaveLeases()
+    {
+        try
+        {
+            var path = LeaseFile(Environment.ProcessId);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (_leases.Count == 0) { File.Delete(path); return true; }
+            File.WriteAllText(path + ".tmp", System.Text.Json.JsonSerializer.Serialize(_leases));
+            File.Move(path + ".tmp", path, true);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static IEnumerable<IntPtr> Taskbars()
+    {
+        var primary = FindWindow("Shell_TrayWnd", null);
+        if (primary != IntPtr.Zero) yield return primary;
+        IntPtr previous = IntPtr.Zero;
+        while ((previous = FindWindowEx(IntPtr.Zero, previous, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+            yield return previous;
+    }
+
+    private void ApplyOwnedVisibility(IntPtr hwnd, bool hide)
+    {
+        if (hwnd == IntPtr.Zero || GetWindowThreadProcessId(hwnd, out var pid) == 0) return;
+        long key = hwnd.ToInt64();
+        bool owned = _leases.TryGetValue(key, out uint owner) && owner == pid;
+        if (hide)
+        {
+            if (!IsWindowVisible(hwnd)) return;
+            if (!owned)
+            {
+                _leases[key] = pid;
+                if (!SaveLeases()) { _leases.Remove(key); return; } // no recoverable baseline, do not hide
+            }
+            ShowWindowAsync(hwnd, SW_HIDE);
+        }
+        else if (owned)
+        {
+            // Always post SHOW, including when an earlier HIDE is still in Explorer's queue.
+            if (ShowWindowAsync(hwnd, SW_SHOW)) { _leases.Remove(key); SaveLeases(); }
+        }
+    }
+
+    public static void RestoreOwnedAfterExit(int owner)
+    {
+        try
+        {
+            string path = LeaseFile(owner);
+            if (!File.Exists(path)) return;
+            var leases = System.Text.Json.JsonSerializer.Deserialize<Dictionary<long, uint>>(File.ReadAllText(path));
+            if (leases is null) return;
+            bool allPosted = true;
+            foreach (var hwnd in Taskbars().Append(FindDesktopListView()))
+            {
+                if (hwnd != IntPtr.Zero && leases.TryGetValue(hwnd.ToInt64(), out uint expected)
+                    && GetWindowThreadProcessId(hwnd, out uint actual) != 0 && actual == expected)
+                    allPosted &= ShowWindowAsync(hwnd, SW_SHOW);
+            }
+            if (allPosted) File.Delete(path);
+        }
+        catch { }
+    }
 
     public static bool ShouldRehideTaskbar(bool weHidTaskbar, bool taskbarVisible, string? foregroundClass)
     {
@@ -69,26 +142,10 @@ public sealed class ShellVisibilityService
 
     public void SetNativeTaskbarHidden(bool hidden)
     {
-        try
+        lock (_gate)
         {
-            int cmd = hidden ? SW_HIDE : SW_SHOW;
-            // Strictly use non-blocking ShowWindowAsync so hiding Shell_TrayWnd during Win+D
-            // NEVER stalls explorer.exe's window-minimize animation or LuminaDesk's UI thread!
-            var primary = FindWindow("Shell_TrayWnd", null);
-            if (primary != IntPtr.Zero) ShowWindowAsync(primary, cmd);
-
-            IntPtr secondary = IntPtr.Zero;
-            while (true)
-            {
-                secondary = FindWindowEx(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null);
-                if (secondary == IntPtr.Zero) break;
-                ShowWindowAsync(secondary, cmd);
-            }
             _weHidTaskbar = hidden;
-        }
-        catch
-        {
-            // Never crash on shell handle lookup failure.
+            foreach (var hwnd in Taskbars()) ApplyOwnedVisibility(hwnd, hidden);
         }
     }
 
@@ -100,48 +157,23 @@ public sealed class ShellVisibilityService
 
     public void SetNativeDesktopIconsHidden(bool hidden)
     {
-        _wantDesktopIconsHidden = hidden;
-        try
+        lock (_gate)
         {
-            var defView = FindShellDefView();
-            var listView = FindDesktopListView();
-            if (defView == IntPtr.Zero || listView == IntPtr.Zero) return;
-
-            bool currentlyVisible = IsWindowVisible(listView);
-            if (hidden && currentlyVisible)
-            {
-                // Use non-blocking PostMessage so booting Explorer never stalls LuminaDesk's UI thread.
-                PostMessage(defView, WM_COMMAND, new IntPtr(TOGGLE_DESKTOP_ICONS_CMD), IntPtr.Zero);
-                _weHidDesktopIcons = true;
-            }
-            else if (!hidden && !currentlyVisible)
-            {
-                PostMessage(defView, WM_COMMAND, new IntPtr(TOGGLE_DESKTOP_ICONS_CMD), IntPtr.Zero);
-                _weHidDesktopIcons = false;
-            }
-        }
-        catch
-        {
-            // Never throw.
+            _wantDesktopIconsHidden = hidden;
+            // Explicit show/hide, never Explorer's persistent, non-idempotent View-menu toggle.
+            ApplyOwnedVisibility(FindDesktopListView(), hidden);
         }
     }
 
-    public void ToggleNativeDesktopIcons()
-    {
-        SetNativeDesktopIconsHidden(AreNativeDesktopIconsVisible());
-    }
+    public void ToggleNativeDesktopIcons() => SetNativeDesktopIconsHidden(AreNativeDesktopIconsVisible());
 
     public void RestoreAll()
-    {
-        if (_weHidTaskbar) SetNativeTaskbarHidden(false);
-        if (_weHidDesktopIcons) SetNativeDesktopIconsHidden(false);
-    }
-
-    public void ForceRestoreNativeShell()
     {
         SetNativeTaskbarHidden(false);
         SetNativeDesktopIconsHidden(false);
     }
+
+    public void ForceRestoreNativeShell() => RestoreAll();
 
     public void LockWorkstation()
     {
@@ -256,8 +288,6 @@ public sealed class ShellVisibilityService
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     private const int SW_HIDE = 0;
     private const int SW_SHOW = 5;
-    private const uint WM_COMMAND = 0x0111;
-    private const int TOGGLE_DESKTOP_ICONS_CMD = 0x7402;
     private const byte VK_LWIN = 0x5B;
     private const uint KEYEVENTF_KEYUP = 0x0002;
 
@@ -268,7 +298,7 @@ public sealed class ShellVisibilityService
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern bool LockWorkStation();
     [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 }

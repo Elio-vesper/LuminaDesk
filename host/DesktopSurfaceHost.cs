@@ -27,6 +27,7 @@ public sealed class DesktopSurfaceHost : IDisposable
     public int ManagedThreadId => _uiThread?.ManagedThreadId ?? 0;
 
     public event Action? HandleChanged;
+    public event Action<string>? SurfaceFailed;
 
     public bool IsOwnSender(WebSurfaceForm? sender) => sender is not null && ReferenceEquals(sender, _form);
 
@@ -50,6 +51,7 @@ public sealed class DesktopSurfaceHost : IDisposable
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             var form = new DesktopCanvasForm();
+            form.SurfaceFailed += reason => SurfaceFailed?.Invoke(reason);
             form.HandleCreated += (_, _) =>
             {
                 Volatile.Write(ref _handle, form.Handle);
@@ -90,15 +92,14 @@ public sealed class DesktopSurfaceHost : IDisposable
         StartThread();
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        BeginOnDesktopUi(async () =>
+        if (!BeginOnDesktopUi(async () =>
         {
             try
             {
                 var form = _form;
                 if (form is null || form.IsDisposed || _disposed)
                 {
-                    tcs.TrySetResult();
-                    return;
+                    throw new ObjectDisposedException(nameof(DesktopSurfaceHost));
                 }
 
                 // Create a WebView2 environment bound to this STA thread using the identical
@@ -111,7 +112,7 @@ public sealed class DesktopSurfaceHost : IDisposable
                 {
                     try
                     {
-                        env = await CoreWebView2Environment.CreateAsync(null, userDataDir, envOptions);
+                        env = await CoreWebView2Environment.CreateAsync(null, userDataDir, envOptions).WaitAsync(TimeSpan.FromSeconds(12));
                         break;
                     }
                     catch (Exception ex) when (attempt < retryDelaysMs.Length && !_disposed)
@@ -152,9 +153,8 @@ public sealed class DesktopSurfaceHost : IDisposable
             {
                 tcs.TrySetException(ex);
             }
-        });
-
-        return tcs.Task;
+        })) tcs.TrySetException(new InvalidOperationException("Desktop dispatcher unavailable"));
+        return tcs.Task.WaitAsync(TimeSpan.FromSeconds(50));
     }
 
     public void PostEvent(string eventName, object? payload = null)
@@ -243,7 +243,7 @@ public sealed class DesktopSurfaceHost : IDisposable
     public Task<bool> CopyFileToClipboardAsync(string fullPath)
     {
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        BeginOnDesktopUi(() =>
+        if (!BeginOnDesktopUi(() =>
         {
             try
             {
@@ -254,14 +254,14 @@ public sealed class DesktopSurfaceHost : IDisposable
             {
                 tcs.TrySetResult(false);
             }
-        });
-        return tcs.Task;
+        })) tcs.TrySetResult(false);
+        return tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     public Task<bool> ReclaimIdleMemoryAsync(bool force, long minIdleMs = 0)
     {
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        BeginOnDesktopUi(async () =>
+        if (!BeginOnDesktopUi(async () =>
         {
             try
             {
@@ -277,29 +277,30 @@ public sealed class DesktopSurfaceHost : IDisposable
             {
                 tcs.TrySetResult(false);
             }
-        });
-        return tcs.Task;
+        })) tcs.TrySetResult(false);
+        return tcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
-    private void BeginOnDesktopUi(Action action)
+    private bool BeginOnDesktopUi(Action action)
     {
-        if (_disposed) return;
+        if (_disposed) return false;
         var form = _form;
-        if (form is null || form.IsDisposed || !form.IsHandleCreated) return;
+        if (form is null || form.IsDisposed || !form.IsHandleCreated) return false;
         try
         {
             if (form.InvokeRequired) form.BeginInvoke(action);
             else action();
+            return true;
         }
         catch
         {
-            // Ignore shutdown races.
+            return false;
         }
     }
 
-    private void BeginOnDesktopUi(Func<Task> asyncAction)
+    private bool BeginOnDesktopUi(Func<Task> asyncAction)
     {
-        BeginOnDesktopUi(() => { _ = asyncAction(); });
+        return BeginOnDesktopUi(() => { _ = asyncAction(); });
     }
 
     public void Dispose()
@@ -333,6 +334,6 @@ public sealed class DesktopSurfaceHost : IDisposable
         }
 
         try { _uiThread?.Join(1000); } catch { }
-        _threadReady.Dispose();
+        if (_uiThread is null || !_uiThread.IsAlive) _threadReady.Dispose();
     }
 }

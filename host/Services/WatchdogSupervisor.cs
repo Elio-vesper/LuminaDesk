@@ -36,6 +36,40 @@ public static class WatchdogSupervisor
         return recentCount < maxRapidRestarts;
     }
 
+    private static string HealthName(string token, string part) => $@"Local\LuminaDesk_{token}_{part}";
+    private static EventWaitHandle? _pulseFromUi;
+    private static EventWaitHandle? _fallbackRequest;
+
+    public static void ConnectHealth(string token)
+    {
+        if (!Guid.TryParseExact(token, "N", out _)) return;
+        _pulseFromUi = EventWaitHandle.OpenExisting(HealthName(token, "pulse"));
+        _fallbackRequest = EventWaitHandle.OpenExisting(HealthName(token, "fallback"));
+    }
+
+    public static bool UiPulse()
+    {
+        _pulseFromUi?.Set();
+        return _fallbackRequest?.WaitOne(0) == true;
+    }
+
+    public static int CountMissedPulses(int missed, bool received, bool interactive, long pollGapMs)
+        => received || !interactive || pollGapMs > 4_000 ? 0 : missed + 1;
+
+    private static bool CanObserveInteractiveDesktop()
+    {
+        // Secure/locked/disconnected desktops are not evidence of a hung application.
+        var desktop = OpenInputDesktop(0, false, 0x0001 /* DESKTOP_READOBJECTS */);
+        if (desktop == IntPtr.Zero) return false;
+        try
+        {
+            var name = new System.Text.StringBuilder(128);
+            return GetUserObjectInformation(desktop, 2, name, name.Capacity * 2, out _)
+                && string.Equals(name.ToString(), "Default", StringComparison.OrdinalIgnoreCase);
+        }
+        finally { CloseDesktop(desktop); }
+    }
+
     public static int Run()
     {
         using var mutex = new Mutex(initiallyOwned: true, WatchdogMutexName, out bool createdNew);
@@ -50,29 +84,33 @@ public static class WatchdogSupervisor
             return 1;
         }
 
-        bool sessionEnding = false;
+        int sessionEndingFlag = 0;
+        bool Ending() => Volatile.Read(ref sessionEndingFlag) != 0;
         SessionEndingEventHandler onSessionEnding = (_, _) =>
         {
-            sessionEnding = true;
-            RestoreNativeShellSafe();
+            Interlocked.Exchange(ref sessionEndingFlag, 1);
         };
         SystemEvents.SessionEnding += onSessionEnding;
 
         try
         {
             Log("watchdog.start");
-            WaitForNativeShell(TimeSpan.FromSeconds(15), () => sessionEnding);
-            if (sessionEnding) return 0;
+            WaitForNativeShell(TimeSpan.FromSeconds(15), Ending);
+            if (Ending()) return 0;
 
             var crashHistory = new List<long>();
-            while (!sessionEnding)
+            while (!Ending())
             {
+                string token = Guid.NewGuid().ToString("N");
+                using var pulse = new EventWaitHandle(false, EventResetMode.AutoReset, HealthName(token, "pulse"));
+                using var fallback = new EventWaitHandle(false, EventResetMode.ManualReset, HealthName(token, "fallback"));
                 Process? child = null;
                 try
                 {
                     child = Process.Start(new ProcessStartInfo
                     {
                         FileName = exePath,
+                        Arguments = $"--ui {token}",
                         WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
                         UseShellExecute = false,
                     });
@@ -86,18 +124,38 @@ public static class WatchdogSupervisor
                 if (child is null) return 1;
                 Log($"watchdog.child.started pid={child.Id}");
 
-                child.WaitForExit();
+                int childId = child.Id;
+                int missed = 0;
+                bool sawPulse = false, fallbackSent = false;
+                long previous = Environment.TickCount64;
+                while (!child.WaitForExit(2_000))
+                {
+                    long nowTick = Environment.TickCount64;
+                    bool received = pulse.WaitOne(0);
+                    sawPulse |= received;
+                    missed = CountMissedPulses(missed, received, !Ending() && CanObserveInteractiveDesktop(), nowTick - previous);
+                    previous = nowTick;
+                    // More time on cold boot. Never kill a hung program or applications it launched.
+                    if (!fallbackSent && missed >= (sawPulse ? 20 : 60))
+                    {
+                        fallbackSent = true;
+                        fallback.Set();
+                        ShellVisibilityService.RestoreOwnedAfterExit(childId);
+                        Log("watchdog.uiUnresponsive: restored owned shell windows; waiting for UI to exit");
+                    }
+                    if (Ending()) { ShellVisibilityService.RestoreOwnedAfterExit(childId); child.Dispose(); return 0; }
+                }
                 int exitCode = child.ExitCode;
+                ShellVisibilityService.RestoreOwnedAfterExit(childId);
                 child.Dispose();
 
-                if (sessionEnding || exitCode == 0)
+                if (Ending() || exitCode == 0 || fallbackSent)
                 {
                     Log($"watchdog.child.cleanExit code={exitCode}");
                     return 0;
                 }
 
                 Log($"watchdog.child.crashed code={exitCode} -> restoring native shell");
-                RestoreNativeShellSafe();
 
                 long now = Environment.TickCount64;
                 if (!ShouldRestartAfterExit(exitCode, crashHistory, now, MaxRapidRestarts, RapidWindowMs))
@@ -137,15 +195,6 @@ public static class WatchdogSupervisor
         Log($"watchdog.shellWaitTimeout elapsed={sw.ElapsedMilliseconds}ms");
     }
 
-    private static void RestoreNativeShellSafe()
-    {
-        try
-        {
-            new ShellVisibilityService().ForceRestoreNativeShell();
-        }
-        catch { }
-    }
-
     private static void Log(string line)
     {
         try
@@ -165,6 +214,9 @@ public static class WatchdogSupervisor
         catch { }
     }
 
+    [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetUserObjectInformation(IntPtr h, int index, System.Text.StringBuilder value, int length, out int needed);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
 }

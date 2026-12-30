@@ -60,7 +60,15 @@ public sealed class StateHub : ApplicationContext
     private string? _dragHoverDockKey;
     private long _dragHoverDockStartTick;
     private bool _dragHoverDockTriggered;
-    private bool _disposing;
+    private volatile bool _disposing;
+    private bool _primaryReady, _dockReady;
+    private volatile bool _startupEnabled;
+    private readonly SemaphoreSlim _startupChanges = new(1, 1);
+    private readonly SemaphoreSlim _dockBuildGate = new(1, 1);
+    private int _dockRebuildRequested;
+    private readonly object _saveGate = new();
+    private Task _lastSave = Task.CompletedTask;
+    private readonly System.Windows.Forms.Timer _healthTimer = new() { Interval = 1_000 };
 
     public static string BuildDockItemsSignature(IReadOnlyList<DockItemDto> items)
     {
@@ -98,11 +106,7 @@ public sealed class StateHub : ApplicationContext
             () => _desktopFolderService.BuildFavoriteAppsSeed());
         LogBoot("ctor.afterConfig");
 
-        // Apply native shell visibility right away so Windows icons/taskbar never linger on login.
-        _shellVisibility.SetNativeDesktopIconsHidden(GetModuleBool("hideNativeDesktopIcons", true));
-        _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
-        LogBoot("ctor.afterShell");
-
+        // Keep Windows' own shell available until each corresponding replacement is ready.
         _islandForm = new IslandForm();
         _desktopHost = new DesktopSurfaceHost();
         _desktopHost.StartThread();
@@ -141,7 +145,7 @@ public sealed class StateHub : ApplicationContext
             onResetDesktopLayout: () => ResetDesktopLayoutFromShell(),
             onToggleDesktopIcons: () => ToggleDesktopIconsFromShell(),
             onRestoreNativeShell: () => RestoreNativeShellAndUpdateConfig(),
-            onToggleStartup: enabled => StartupManager.SetEnabled(enabled),
+            onToggleStartup: enabled => { _ = ChangeStartupAsync(enabled, notifyOnError: true); },
             onResetAppearance: () => _islandForm.PostEvent("host.resetAppearance"),
             onExit: () => ShutdownCleanly());
 
@@ -151,6 +155,11 @@ public sealed class StateHub : ApplicationContext
         _idleMemoryTimer = new System.Windows.Forms.Timer { Interval = 90_000 };
         _idleMemoryTimer.Tick += (_, _) => _ = ReclaimIdleSurfaceMemoryAsync(force: false);
 
+        _healthTimer.Tick += (_, _) =>
+        {
+            if (WatchdogSupervisor.UiPulse()) ShutdownCleanly();
+        };
+        _healthTimer.Start();
         WireEvents();
         LogBoot("ctor.done");
         _ = StartAsync();
@@ -196,6 +205,22 @@ public sealed class StateHub : ApplicationContext
 
     private void WireEvents()
     {
+        void PrimaryFailed(string reason) => RunOnUi(() =>
+        {
+            if (_disposing) return;
+            LogBoot($"primary.surface.failed: {reason}");
+            _primaryReady = false;
+            Environment.ExitCode = 2;
+            ShutdownCleanly();
+        });
+        _islandForm.SurfaceFailed += PrimaryFailed;
+        _desktopHost.SurfaceFailed += PrimaryFailed;
+        _dockForm.SurfaceFailed += reason => RunOnUi(() =>
+        {
+            LogBoot($"dock.surface.failed: {reason}; native taskbar retained");
+            _dockReady = false;
+            if (_primaryReady) ApplyModuleVisibility();
+        });
         _islandForm.WindowFlashed += (exe, title) =>
             _islandForm.PostEvent("window.flashed", new { exePath = exe, title });
         _islandForm.DrawerDeactivated += () =>
@@ -375,7 +400,7 @@ public sealed class StateHub : ApplicationContext
             {
                 try
                 {
-                    env = await CoreWebView2Environment.CreateAsync(null, userDataDir, envOptions);
+                    env = await CoreWebView2Environment.CreateAsync(null, userDataDir, envOptions).WaitAsync(TimeSpan.FromSeconds(12));
                     break;
                 }
                 catch (Exception ex) when (attempt < retryDelaysMs.Length && !_disposing)
@@ -405,6 +430,8 @@ public sealed class StateHub : ApplicationContext
                     userDataDir, browserArgs, uiDir, HandleRpcAsync,
                     deskOpaque, deskBg, desktopOn, hideIcons, LogBoot),
                 _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync));
+            if (_disposing) return;
+            _primaryReady = true;
             LogBoot("primary.surfaces.ready");
 
             ApplyModuleVisibility();
@@ -417,12 +444,9 @@ public sealed class StateHub : ApplicationContext
         }
         catch (Exception ex)
         {
+            if (_disposing) return;
             LogBoot($"boot.fatal: {ex}");
-            MessageBox.Show(
-                $"LuminaDesk failed to initialize WebView2:\n{ex.Message}",
-                "LuminaDesk",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            Environment.ExitCode = 2;
             ShutdownCleanly();
         }
     }
@@ -435,9 +459,20 @@ public sealed class StateHub : ApplicationContext
             await Task.Delay(1200);
             if (_disposing) return;
 
-            await _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync);
-            _notificationWatcher.Start();
-            await _mediaService.StartAsync();
+            try
+            {
+                await _dockForm.InitializeSurfaceAsync(env, uiDir, "dock.html", HandleRpcAsync);
+                if (_disposing) return;
+                _dockReady = true;
+                LogBoot("dock.firstRender.ready");
+            }
+            catch (Exception ex) { _dockReady = false; LogBoot($"dock.init.failed: {ex.Message}"); }
+            if (_disposing) return;
+            ApplyModuleVisibility();
+            try { _notificationWatcher.Start(); }
+            catch (Exception ex) { LogBoot($"notification.init.failed: {ex.Message}"); }
+            try { await _mediaService.StartAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception ex) { LogBoot($"media.init.failed: {ex.Message}"); }
 
             _ = Task.Run(async () =>
             {
@@ -477,11 +512,7 @@ public sealed class StateHub : ApplicationContext
             }
 
             // Defer icon self-healing, startup check, and late Explorer desktop-icon hide retry.
-            _ = Task.Run(() =>
-            {
-                bool startupOn = StartupManager.IsEnabled();
-                RunOnUi(() => _trayController.SetStartupChecked(startupOn));
-            });
+            _ = RefreshStartupAsync();
 
             _ = Task.Run(async () =>
             {
@@ -489,24 +520,22 @@ public sealed class StateHub : ApplicationContext
                 if (_disposing) return;
                 RunOnUi(() =>
                 {
-                    if (GetModuleBool("hideNativeDesktopIcons", true))
-                        _shellVisibility.SetNativeDesktopIconsHidden(true);
+                    if (_primaryReady && GetModuleBool("desktopCanvas", true))
+                        _shellVisibility.EnforceDesktopIconsHiddenIfNeeded();
                 });
                 await Task.Delay(2500);
                 if (_disposing) return;
                 // Refresh saved app icons off the UI thread on a cloned config so UI threads stay 100% responsive.
-                var iconClone = (JsonObject)_config.DeepClone();
+                var iconSource = _config;
+                var iconClone = (JsonObject)iconSource.DeepClone();
                 _desktopFolderService.RefreshSavedAppIcons(iconClone);
                 RunOnUi(() =>
                 {
-                    if (!_disposing) _config = iconClone;
+                    if (!_disposing && ReferenceEquals(_config, iconSource)) _config = iconClone;
                 });
             });
         }
-        catch
-        {
-            // Keep primary surfaces alive even if secondary initialization hits transient boot errors.
-        }
+        catch (Exception ex) { LogBoot($"secondary.init.failed: {ex.Message}"); }
     }
 
     private async Task RefreshDesktopPreviewsBackgroundAsync()
@@ -592,7 +621,7 @@ public sealed class StateHub : ApplicationContext
                     mediaSessions = Array.Empty<object>(),
                     connectivity = new { wifiAvailable = true, wifiOn = true, bluetoothAvailable = true, bluetoothOn = false },
                     fullscreen = _latestFullscreen,
-                    startupEnabled = StartupManager.IsEnabled(),
+                    startupEnabled = _startupEnabled,
                     transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
                 };
             }
@@ -739,9 +768,7 @@ public sealed class StateHub : ApplicationContext
             case "startup.set":
             {
                 bool enabled = payload["enabled"]?.GetValue<bool>() ?? false;
-                StartupManager.SetEnabled(enabled);
-                _trayController.SetStartupChecked(enabled);
-                return true;
+                return await ChangeStartupAsync(enabled, notifyOnError: false);
             }
 
             case "apps.refresh":
@@ -1128,6 +1155,45 @@ public sealed class StateHub : ApplicationContext
         return fallback;
     }
 
+    private async Task RefreshStartupAsync()
+    {
+        await _startupChanges.WaitAsync();
+        try
+        {
+            try { await StartupManager.MigrateLegacyIfEnabledAsync(); }
+            catch (Exception ex) { LogBoot($"startup.migration.failed: {ex.Message}"); }
+            _startupEnabled = await StartupManager.IsEnabledAsync();
+            RunOnUi(() => _trayController.SetStartupChecked(_startupEnabled));
+        }
+        catch (Exception ex) { LogBoot($"startup.status.failed: {ex.Message}"); }
+        finally { _startupChanges.Release(); }
+    }
+
+    private async Task<object> ChangeStartupAsync(bool requested, bool notifyOnError)
+    {
+        await _startupChanges.WaitAsync();
+        try
+        {
+            string? error = null;
+            try { await StartupManager.SetEnabledAsync(requested); }
+            catch (Exception ex) { error = ex.Message; }
+            bool actual = _startupEnabled;
+            try { actual = await StartupManager.IsEnabledAsync(); }
+            catch (Exception ex) { error ??= ex.Message; }
+            _startupEnabled = actual;
+            bool ok = error is null && actual == requested;
+            if (!ok) error ??= "Windows did not confirm the requested logon setting.";
+            RunOnUi(() =>
+            {
+                _trayController.SetStartupChecked(actual);
+                if (!ok && notifyOnError && !_disposing)
+                    MessageBox.Show(error, "LuminaDesk", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            });
+            return new { ok, enabled = actual, error };
+        }
+        finally { _startupChanges.Release(); }
+    }
+
     private void SaveAndBroadcastConfig(JsonObject nextCfg, WebSurfaceForm? origin)
     {
         // Section-preserving merge so concurrent Desktop vs Island saves never clobber sibling sections
@@ -1156,7 +1222,14 @@ public sealed class StateHub : ApplicationContext
 
         _config = merged;
         var jsonToSave = _config.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-        _ = Task.Run(() => _configStore.SaveAtomic(jsonToSave));
+        lock (_saveGate)
+        {
+            _lastSave = _lastSave.ContinueWith(_ =>
+            {
+                try { _configStore.SaveAtomic(jsonToSave); }
+                catch (Exception ex) { LogBoot($"config.save.failed: {ex.Message}"); }
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        }
 
         var langPref = _config["ui"]?["language"]?.GetValue<string>() ?? "auto";
         var resolved = Localization.ResolveLocale(langPref, _osLocale);
@@ -1211,8 +1284,14 @@ public sealed class StateHub : ApplicationContext
         if (!_settingsInitialized && _webEnv is not null)
         {
             _settingsInitialized = true;
-            _ = _settingsForm.InitializeSurfaceAsync(_webEnv, _uiDir, "settings.html", HandleRpcAsync);
+            _ = InitializeSettingsAsync();
         }
+    }
+
+    private async Task InitializeSettingsAsync()
+    {
+        try { await _settingsForm.InitializeSurfaceAsync(_webEnv!, _uiDir, "settings.html", HandleRpcAsync); }
+        catch (Exception ex) { LogBoot($"settings.init.failed: {ex.Message}"); }
     }
 
     private void ToggleDockPin(string name, string targetPath)
@@ -1255,21 +1334,32 @@ public sealed class StateHub : ApplicationContext
     private void ScheduleDockItemsRebuild()
     {
         if (_disposing) return;
+        Interlocked.Exchange(ref _dockRebuildRequested, 1);
         if (Interlocked.Exchange(ref _dockRebuildScheduled, 1) != 0) return;
         _ = Task.Run(async () =>
         {
             try
             {
-                await RebuildAndPushDockItemsAsync(forcePush: false);
+                while (!_disposing && Interlocked.Exchange(ref _dockRebuildRequested, 0) != 0)
+                    await RebuildAndPushDockItemsAsync(forcePush: false);
             }
+            catch (Exception ex) { LogBoot($"dock.refresh.failed: {ex.Message}"); }
             finally
             {
                 Volatile.Write(ref _dockRebuildScheduled, 0);
+                if (Volatile.Read(ref _dockRebuildRequested) != 0) ScheduleDockItemsRebuild();
             }
         });
     }
 
-    private Task RebuildAndPushDockItemsAsync(bool forcePush)
+    private async Task RebuildAndPushDockItemsAsync(bool forcePush)
+    {
+        await _dockBuildGate.WaitAsync().ConfigureAwait(false);
+        try { if (!_disposing) await Task.Run(() => BuildAndPushDockItems(forcePush)).ConfigureAwait(false); }
+        finally { _dockBuildGate.Release(); }
+    }
+
+    private void BuildAndPushDockItems(bool forcePush)
     {
         // Build dock item list completely off UI threads so shortcut/icon lookups never block clicks.
         var cfgSnapshot = _config;
@@ -1352,7 +1442,7 @@ public sealed class StateHub : ApplicationContext
         _latestDockItems = items;
         if (!forcePush && sig == _lastDockItemsSig)
         {
-            return Task.CompletedTask;
+            return;
         }
         _lastDockItemsSig = sig;
 
@@ -1371,7 +1461,7 @@ public sealed class StateHub : ApplicationContext
                 _dockItemsDirty = true;
             }
         });
-        return Task.CompletedTask;
+        return;
     }
 
     private void FlushDockItemsIfDirty()
@@ -1448,17 +1538,17 @@ public sealed class StateHub : ApplicationContext
 
     private void ApplyModuleVisibility()
     {
-        if (_disposing) return;
+        if (_disposing || !_primaryReady) return;
 
         var (opaque, bg) = ComputeDesktopBackdropState();
         bool desktopOn = GetModuleBool("desktopCanvas", true);
         bool hideIcons = GetModuleBool("hideNativeDesktopIcons", true);
         _desktopHost.ApplyVisibilityAndBackdrop(desktopOn, hideIcons, opaque, bg);
 
-        _shellVisibility.SetNativeDesktopIconsHidden(hideIcons);
-        _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
+        _shellVisibility.SetNativeDesktopIconsHidden(desktopOn && hideIcons);
+        _shellVisibility.SetNativeTaskbarHidden(_dockReady && GetModuleBool("dock", true) && GetModuleBool("hideNativeTaskbar", false));
 
-        bool dockOn = GetModuleBool("dock", true) && !_latestFullscreen.IsFullscreen;
+        bool dockOn = _dockReady && GetModuleBool("dock", true) && !_latestFullscreen.IsFullscreen;
         bool autoDock = GetModuleBool("autoHideDock", true);
         if (!dockOn)
         {
@@ -1495,7 +1585,7 @@ public sealed class StateHub : ApplicationContext
         long now = Environment.TickCount64;
 
         // Bottom Dock auto-hide + macOS-style spring-loading when dragging files over Dock icons
-        if (GetModuleBool("dock", true))
+        if (_dockReady && GetModuleBool("dock", true))
         {
             if (GetModuleBool("autoHideDock", true))
             {
@@ -1638,6 +1728,8 @@ public sealed class StateHub : ApplicationContext
     {
         if (_disposing) return;
         _disposing = true;
+        _healthTimer.Stop();
+        _healthTimer.Dispose();
 
         _edgeHoverTimer.Stop();
         _edgeHoverTimer.Dispose();
@@ -1653,6 +1745,9 @@ public sealed class StateHub : ApplicationContext
         Application.ApplicationExit -= OnProcessExitRestore;
 
         _shellVisibility.RestoreAll();
+        Task finalSave;
+        lock (_saveGate) finalSave = _lastSave;
+        if (!finalSave.Wait(2000)) LogBoot("config.flush.timeout");
         _winEventHook.Dispose();
         _filmstripService.Dispose();
         _notificationWatcher.Dispose();
