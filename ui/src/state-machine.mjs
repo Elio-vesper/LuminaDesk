@@ -1,3 +1,7 @@
+import {
+  ALL_ATMOSPHERE_IDS,
+  CLOCK_STYLE_PRESETS,
+} from "./desktop-filmstrip.mjs";
 import { resolveLocale } from "./i18n.mjs";
 import { BUILTIN_NOTIF_PRESETS, pickAccentColor } from "./message-parser.mjs";
 import {
@@ -207,7 +211,7 @@ export function normalizeConfig(raw) {
       showCalendar: typeof rawDesk.showCalendar === "boolean" ? rawDesk.showCalendar : true,
       locked: typeof rawDesk.locked === "boolean" ? rawDesk.locked : false,
       transparentInk: rawDesk.transparentInk === "dark" ? "dark" : "light",
-      clockStyle: ["liquid-glass", "editorial-serif", "architect-thin", "cinema-serif"].includes(rawDesk.clockStyle)
+      clockStyle: Object.prototype.hasOwnProperty.call(CLOCK_STYLE_PRESETS, rawDesk.clockStyle)
         ? rawDesk.clockStyle
         : "liquid-glass",
       clockFont: typeof rawDesk.clockFont === "string" ? rawDesk.clockFont.trim().slice(0, 80) : "",
@@ -223,7 +227,7 @@ export function normalizeConfig(raw) {
       filmstrip: {
         enabled: Boolean(rawDesk.filmstrip?.enabled),
         style: ["A", "B", "C", "D"].includes(rawDesk.filmstrip?.style) ? rawDesk.filmstrip.style : "C",
-        atmosphere: ["default", "aurora", "starlight", "darkroom", "ambient"].includes(rawDesk.filmstrip?.atmosphere)
+        atmosphere: ALL_ATMOSPHERE_IDS.includes(rawDesk.filmstrip?.atmosphere)
           ? rawDesk.filmstrip.atmosphere
           : "default",
         speed: clampNum(rawDesk.filmstrip?.speed, 0.4, 2.2, 1.0, 2),

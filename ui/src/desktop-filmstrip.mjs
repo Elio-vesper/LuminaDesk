@@ -2,6 +2,34 @@
 // Global UI Font Application, and Live Relationship Counter.
 
 export const CLOCK_STYLE_PRESETS = Object.freeze({
+  "sky-crystal": Object.freeze({
+    id: "sky-crystal",
+    nameKey: "clockStyleSkyCrystal",
+    hintKey: "clockStyleSkyCrystalHint",
+    defaultFont: "Century Gothic",
+    fallbackStack: '"Century Gothic", "Segoe UI Variable Display", "MiSans", sans-serif',
+  }),
+  "mint-prism": Object.freeze({
+    id: "mint-prism",
+    nameKey: "clockStyleMintPrism",
+    hintKey: "clockStyleMintPrismHint",
+    defaultFont: "Artifakt Element Light",
+    fallbackStack: '"Artifakt Element Light", "Artifakt Element Thin", "Segoe UI Light", sans-serif',
+  }),
+  "sakura-editorial": Object.freeze({
+    id: "sakura-editorial",
+    nameKey: "clockStyleSakuraEditorial",
+    hintKey: "clockStyleSakuraEditorialHint",
+    defaultFont: "Bodoni MT",
+    fallbackStack: '"Bodoni MT", "Didot", "Georgia", serif',
+  }),
+  "sunlit-hero": Object.freeze({
+    id: "sunlit-hero",
+    nameKey: "clockStyleSunlitHero",
+    hintKey: "clockStyleSunlitHeroHint",
+    defaultFont: "Segoe UI Variable Display Semibold",
+    fallbackStack: '"Segoe UI Variable Display Semibold", "MiSans", "Segoe UI", sans-serif',
+  }),
   "liquid-glass": Object.freeze({
     id: "liquid-glass",
     nameKey: "clockStyleLiquid",
@@ -39,13 +67,40 @@ export const FILMSTRIP_STYLE_PRESETS = Object.freeze({
   D: Object.freeze({ id: "D", nameKey: "filmStyleD", hintKey: "filmStyleDHint" }),
 });
 
+export const BRIGHT_ATMOSPHERE_IDS = Object.freeze([
+  "sky-azure",
+  "mint-prism",
+  "sakura-peach",
+  "matcha-sunbeam",
+]);
+
+export const ALL_ATMOSPHERE_IDS = Object.freeze([
+  "sky-azure",
+  "mint-prism",
+  "sakura-peach",
+  "matcha-sunbeam",
+  "aurora",
+  "starlight",
+  "darkroom",
+  "ambient",
+  "default",
+]);
+
 export const FILMSTRIP_ATMO_PRESETS = Object.freeze({
+  "sky-azure": Object.freeze({ id: "sky-azure", nameKey: "filmAtmoSkyAzure", hintKey: "filmAtmoSkyAzureHint" }),
+  "mint-prism": Object.freeze({ id: "mint-prism", nameKey: "filmAtmoMintPrism", hintKey: "filmAtmoMintPrismHint" }),
+  "sakura-peach": Object.freeze({ id: "sakura-peach", nameKey: "filmAtmoSakuraPeach", hintKey: "filmAtmoSakuraPeachHint" }),
+  "matcha-sunbeam": Object.freeze({ id: "matcha-sunbeam", nameKey: "filmAtmoMatchaSunbeam", hintKey: "filmAtmoMatchaSunbeamHint" }),
   aurora: Object.freeze({ id: "aurora", nameKey: "filmAtmoAurora", hintKey: "filmAtmoAuroraHint" }),
   starlight: Object.freeze({ id: "starlight", nameKey: "filmAtmoStarlight", hintKey: "filmAtmoStarlightHint" }),
   darkroom: Object.freeze({ id: "darkroom", nameKey: "filmAtmoDarkroom", hintKey: "filmAtmoDarkroomHint" }),
   ambient: Object.freeze({ id: "ambient", nameKey: "filmAtmoAmbient", hintKey: "filmAtmoAmbientHint" }),
   default: Object.freeze({ id: "default", nameKey: "filmAtmoDefault", hintKey: "filmAtmoDefaultHint" }),
 });
+
+export function isBrightAtmosphere(atmosphere) {
+  return BRIGHT_ATMOSPHERE_IDS.includes(String(atmosphere || ""));
+}
 
 export const CURATED_CLOCK_FONTS = Object.freeze([
   "Bahnschrift Light",
@@ -144,10 +199,8 @@ export function computeLoveElapsed(startIso, nowDate = new Date(), locale = "zh-
   return { valid: true, days, hours, minutes, seconds, hmsText, sinceText };
 }
 
-function buildSprocketStripHtml(holeCount) {
-  let out = '<div class="film-sprockets">';
-  for (let i = 0; i < holeCount; i++) out += '<span class="film-hole"></span>';
-  return `${out}</div>`;
+function buildSprocketStripHtml() {
+  return '<div class="film-sprockets" aria-hidden="true"></div>';
 }
 
 function buildFilmTrackMarkup(urls, opts) {
@@ -164,13 +217,13 @@ function buildFilmTrackMarkup(urls, opts) {
       const codeNum = String((i % urls.length) + 1).padStart(2, "0");
       return `
         <div class="film-cell" style="width:${opts.cellW}px;">
-          ${buildSprocketStripHtml(opts.holes)}
+          ${buildSprocketStripHtml()}
           <div class="film-code"><span>${fsEsc(opts.prefix)}</span><span>${codeNum}A</span></div>
           <div class="film-photo-box" style="height:${opts.cellH}px;">
             <img src="${fsEsc(src)}" alt="" decoding="async" draggable="false" />
           </div>
           <div class="film-code"><span>35MM</span><span>▸ ${codeNum}</span></div>
-          ${buildSprocketStripHtml(opts.holes)}
+          ${buildSprocketStripHtml()}
         </div>`;
     })
     .join("");
@@ -179,13 +232,21 @@ function buildFilmTrackMarkup(urls, opts) {
 }
 
 function buildFilmAtmosphereHtml(atmosphere, style, urls) {
-  const atmo = ["default", "aurora", "starlight", "darkroom", "ambient"].includes(atmosphere)
-    ? atmosphere
-    : "default";
+  const atmo = ALL_ATMOSPHERE_IDS.includes(atmosphere) ? atmosphere : "default";
 
-  // Style B is daylight cream paper; keep its native warm cream base unless overridden explicitly.
-  if (atmo === "default" || style === "B") {
+  // Style B is daylight cream paper; keep its native warm cream base unless overridden by a bright/custom atmosphere.
+  if (atmo === "default" || (style === "B" && !isBrightAtmosphere(atmo))) {
     return `<div class="film-bg film-bg-${style}"></div>`;
+  }
+
+  if (isBrightAtmosphere(atmo)) {
+    return `
+      <div class="film-atmo film-atmo-${atmo}" data-atmo="${atmo}">
+        <div class="atmo-bright-w1"></div>
+        <div class="atmo-bright-w2"></div>
+        <div class="atmo-bright-prism"></div>
+      </div>
+    `;
   }
 
   if (atmo === "aurora") {
@@ -253,7 +314,12 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
   const half = Math.max(1, Math.ceil(urls.length / 2));
   const topSet = urls.slice(0, half);
   const botSet = urls.length > 1 ? urls.slice(half) : urls;
-  const stripClass = style === "B" ? "film-strip-cream" : "film-strip-dark";
+  const brightAtmo = isBrightAtmosphere(atmosphere);
+  const stripClass = brightAtmo
+    ? `film-strip-daylight film-strip-${atmosphere}`
+    : style === "B"
+      ? "film-strip-cream"
+      : "film-strip-dark";
   const bgHtml = buildFilmAtmosphereHtml(atmosphere, style, urls);
 
   if (style === "A" || style === "B") {
@@ -267,7 +333,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
           baseDur: 78,
           speed,
           dir: "right",
-          prefix: style === "B" ? "FUJI 200" : "PORTRA 400",
+          prefix: brightAtmo || style === "B" ? "FUJI 200" : "PORTRA 400",
           holes: 9,
           minPool: 6,
         })}
@@ -280,34 +346,35 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
           baseDur: 84,
           speed,
           dir: "left",
-          prefix: style === "B" ? "MEMORY" : "KODAK 5219",
+          prefix: brightAtmo || style === "B" ? "MEMORY" : "KODAK 5219",
           holes: 9,
           minPool: 6,
         })}
       </div>
-      <div class="film-grain"></div>
+      ${brightAtmo ? "" : '<div class="film-grain"></div>'}
     `;
   }
 
   if (style === "C") {
+    const diagExtra = brightAtmo ? ` film-band-bright film-band-bright-${atmosphere}` : "";
     return `
       ${bgHtml}
-      <div class="film-band film-band-diag-top">
+      <div class="film-band film-band-diag-top${diagExtra}">
         ${buildFilmTrackMarkup(topSet, {
-          stripClass: "film-strip-dark",
+          stripClass: brightAtmo ? stripClass : "film-strip-dark",
           cellW: sc(392),
           cellH: sc(276),
           baseDur: 82,
           speed,
           dir: "left",
-          prefix: "CINE 800T",
+          prefix: brightAtmo ? "FUJI 200" : "CINE 800T",
           holes: 10,
           minPool: 6,
         })}
       </div>
-      <div class="film-band film-band-diag-bot">
+      <div class="film-band film-band-diag-bot${diagExtra}">
         ${buildFilmTrackMarkup(botSet, {
-          stripClass: "film-strip-dark",
+          stripClass: brightAtmo ? stripClass : "film-strip-dark",
           cellW: sc(392),
           cellH: sc(276),
           baseDur: 76,
@@ -318,8 +385,7 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
           minPool: 6,
         })}
       </div>
-      <div class="film-diag-glow"></div>
-      <div class="film-grain"></div>
+      ${brightAtmo ? "" : '<div class="film-diag-glow"></div><div class="film-grain"></div>'}
     `;
   }
 

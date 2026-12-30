@@ -258,6 +258,7 @@ public sealed class StateHub : ApplicationContext
 
             // Phase 1: Show and initialize primary visible surfaces FIRST (Desktop + Dynamic Island).
             // Settings stays lazy-initialized on demand; Dock initializes immediately afterward.
+            ApplyDesktopBackdropOpacity();
             _desktopForm.Show();
             _desktopForm.SendToDesktopBottom();
             _islandForm.Show();
@@ -1215,10 +1216,35 @@ public sealed class StateHub : ApplicationContext
         return _config["modules"]?[key]?.GetValue<bool>() ?? fallback;
     }
 
+    private void ApplyDesktopBackdropOpacity()
+    {
+        var fs = _config["desktop"]?["filmstrip"];
+        bool enabled = fs?["enabled"]?.GetValue<bool>() ?? false;
+        bool hasPhotos = fs?["photos"] is JsonArray ph && ph.Count > 0;
+        bool opaque = enabled && hasPhotos;
+        if (!opaque)
+        {
+            _desktopForm.SetOpaqueBackdrop(false);
+            return;
+        }
+
+        string atmo = fs?["atmosphere"]?.GetValue<string>() ?? "default";
+        Color bg = atmo switch
+        {
+            "sky-azure" => Color.FromArgb(255, 139, 208, 255),
+            "mint-prism" => Color.FromArgb(255, 125, 211, 252),
+            "sakura-peach" => Color.FromArgb(255, 255, 224, 235),
+            "matcha-sunbeam" => Color.FromArgb(255, 110, 231, 183),
+            _ => Color.FromArgb(255, 12, 16, 28),
+        };
+        _desktopForm.SetOpaqueBackdrop(true, bg);
+    }
+
     private void ApplyModuleVisibility()
     {
         if (_disposing) return;
 
+        ApplyDesktopBackdropOpacity();
         bool desktopOn = GetModuleBool("desktopCanvas", true);
         if (desktopOn)
         {

@@ -22,6 +22,32 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
 
     protected override bool ShowWithoutActivation => !_inputFocusMode;
 
+    /// <summary>
+    /// Switches WebView2 between opaque DirectComposition flip-model (when an opaque
+    /// full-screen filmstrip/atmosphere covers 100% of the canvas) and transparent mode
+    /// (when the native Windows wallpaper must show through).
+    /// </summary>
+    public void SetOpaqueBackdrop(bool opaque, Color? solidBg = null)
+    {
+        if (IsDisposed) return;
+        var target = opaque ? (solidBg ?? Color.FromArgb(255, 14, 18, 28)) : Color.Transparent;
+        try
+        {
+            if (WebView.DefaultBackgroundColor != target)
+            {
+                WebView.DefaultBackgroundColor = target;
+            }
+            if (opaque)
+            {
+                BackColor = target;
+            }
+        }
+        catch
+        {
+            // Ignore transient initialization state before CoreWebView2 is ready.
+        }
+    }
+
     public void SetInputFocusMode(bool active)
     {
         if (IsDisposed || !IsHandleCreated) return;

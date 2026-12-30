@@ -16,6 +16,7 @@ import {
   applyGlobalUiFont,
   buildFilmstripLayerHtml,
   computeLoveElapsed,
+  isBrightAtmosphere,
   resolveClockFontStack,
 } from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
@@ -207,6 +208,7 @@ export async function bootDesktopCanvas() {
   let filmTracks = [];
   let auroraWaves = [];
   let auroraPhase = 0;
+  let auroraAccum = 0;
 
   function stopFilmTicker() {
     if (filmRafId) {
@@ -218,12 +220,13 @@ export async function bootDesktopCanvas() {
   function startFilmTicker() {
     if (filmRafId || !filmRootEl || filmRootEl.dataset.paused === "true" || filmTracks.length === 0) return;
     filmLastTick = performance.now();
+    // VSync-aligned requestAnimationFrame gated to ~30 FPS (33ms): avoids 240Hz compositor
+    // thrashing of CSS @keyframes AND unaligned double-commits of setInterval.
     const step = (now) => {
       filmRafId = 0;
       if (!filmRootEl || filmRootEl.dataset.paused === "true" || filmTracks.length === 0) return;
-      // Cap filmstrip composition to ~48 FPS (20.8ms) so 240Hz monitors don't burn 5x redundant GPU flips.
       const dt = now - filmLastTick;
-      if (dt >= 20) {
+      if (dt >= 33) {
         const clampedDt = Math.min(dt, 100) / 1000;
         filmLastTick = now;
         for (const tr of filmTracks) {
@@ -242,13 +245,17 @@ export async function bootDesktopCanvas() {
           tr.el.style.transform = `translate3d(${tr.offset.toFixed(1)}px, 0, 0)`;
         }
         if (auroraWaves.length > 0) {
-          auroraPhase += clampedDt * 0.24;
-          for (const w of auroraWaves) {
-            const sign = w.id === 1 ? 1 : -1;
-            const tx = Math.sin(auroraPhase * (w.id === 1 ? 1 : 0.82)) * 2.4 * sign;
-            const ty = Math.cos(auroraPhase * 0.72) * 1.4 * sign;
-            const rot = w.id === 1 ? -8 + Math.sin(auroraPhase * 0.6) * 1.2 : -5 - Math.cos(auroraPhase * 0.5) * 1.1;
-            w.el.style.transform = `rotate(${rot.toFixed(2)}deg) translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0)`;
+          auroraAccum += clampedDt;
+          if (auroraAccum >= 0.16) {
+            auroraPhase += auroraAccum * 0.24;
+            auroraAccum = 0;
+            for (const w of auroraWaves) {
+              const sign = w.id === 1 ? 1 : -1;
+              const tx = Math.sin(auroraPhase * (w.id === 1 ? 1 : 0.82)) * 2.4 * sign;
+              const ty = Math.cos(auroraPhase * 0.72) * 1.4 * sign;
+              const rot = w.id === 1 ? -8 + Math.sin(auroraPhase * 0.6) * 1.2 : -5 - Math.cos(auroraPhase * 0.5) * 1.1;
+              w.el.style.transform = `rotate(${rot.toFixed(2)}deg) translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0)`;
+            }
           }
         }
       }
@@ -964,7 +971,7 @@ export async function bootDesktopCanvas() {
     applyGlobalUiFont(state.config?.appearance?.uiFont || "");
     const fsCfg = state.config?.desktop?.filmstrip;
     const effectiveInk =
-      fsCfg?.enabled && fsCfg.style === "B"
+      fsCfg?.enabled && (fsCfg.style === "B" || isBrightAtmosphere(fsCfg.atmosphere))
         ? "dark"
         : state.config?.desktop?.transparentInk || "light";
     applyDesktopTheme(

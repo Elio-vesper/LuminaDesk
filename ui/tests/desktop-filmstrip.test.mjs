@@ -6,6 +6,7 @@ import {
   FILMSTRIP_STYLE_PRESETS,
   buildFilmstripLayerHtml,
   computeLoveElapsed,
+  isBrightAtmosphere,
   resolveClockFontStack,
   resolveUiFontStack,
 } from "../src/desktop-filmstrip.mjs";
@@ -141,4 +142,24 @@ test("buildFilmstripLayerHtml renders Aurora Prism and other atmospheres cleanly
   assert.equal(cfgOk.desktop.filmstrip.atmosphere, "aurora");
   const cfgBad = normalizeConfig({ desktop: { filmstrip: { atmosphere: "unknown" } } });
   assert.equal(cfgBad.desktop.filmstrip.atmosphere, "default");
+
+  // Bright daylight atmospheres + bespoke daylight clock styles
+  assert.equal(isBrightAtmosphere("sky-azure"), true);
+  assert.equal(isBrightAtmosphere("mint-prism"), true);
+  assert.equal(isBrightAtmosphere("aurora"), false);
+
+  const skyHtml = buildFilmstripLayerHtml(
+    { enabled: true, style: "C", atmosphere: "sky-azure", photos: [{ fileName: "p1.jpg" }] },
+    "https://filmstrip.lumina.local/",
+  );
+  assert.match(skyHtml, /film-atmo-sky-azure/);
+  assert.match(skyHtml, /film-strip-sky-azure/);
+  assert.match(skyHtml, /film-band-bright-sky-azure/);
+
+  const skyCfg = normalizeConfig({
+    desktop: { clockStyle: "sky-crystal", filmstrip: { atmosphere: "sky-azure" } },
+  });
+  assert.equal(skyCfg.desktop.clockStyle, "sky-crystal");
+  assert.equal(skyCfg.desktop.filmstrip.atmosphere, "sky-azure");
+  assert.match(resolveClockFontStack("sky-crystal", ""), /Century Gothic/);
 });

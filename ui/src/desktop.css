@@ -245,6 +245,169 @@ body {
   background: radial-gradient(ellipse 46% 44% at 50% 48%, rgba(12, 10, 18, 0.34) 0%, rgba(10, 10, 16, 0.58) 72%, rgba(8, 8, 14, 0.74) 100%);
 }
 
+/* =========================================================================
+   4 Bright & Fresh Daylight Atmospheres (240Hz Zero-Blur Multi-Stop Gradients)
+   ========================================================================= */
+.film-atmo-sky-azure,
+.film-atmo-mint-prism,
+.film-atmo-sakura-peach,
+.film-atmo-matcha-sunbeam {
+  z-index: 0;
+}
+
+.film-atmo-sky-azure > div,
+.film-atmo-mint-prism > div,
+.film-atmo-sakura-peach > div,
+.film-atmo-matcha-sunbeam > div {
+  position: absolute;
+}
+
+/* Bright 1: Clear Azure Sky & Morning Clouds (晴空夏云) */
+.film-atmo-sky-azure {
+  background: linear-gradient(155deg, #4BA6FF 0%, #8BD0FF 38%, #CBEAFF 74%, #F2F9FF 100%);
+}
+
+.film-atmo-sky-azure .atmo-bright-w1 {
+  left: -14%;
+  top: -10%;
+  width: 128%;
+  height: 74%;
+  background:
+    radial-gradient(ellipse 46% 38% at 20% 34%, rgba(56, 189, 248, 0.56) 0%, transparent 72%),
+    radial-gradient(ellipse 44% 34% at 52% 46%, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.34) 48%, transparent 76%),
+    radial-gradient(ellipse 42% 38% at 84% 38%, rgba(96, 165, 250, 0.48) 0%, transparent 74%);
+  transform: rotate(-6deg);
+}
+
+.film-atmo-sky-azure .atmo-bright-w2 {
+  left: -10%;
+  bottom: -12%;
+  width: 120%;
+  height: 64%;
+  background:
+    radial-gradient(ellipse 48% 36% at 26% 62%, rgba(255, 255, 255, 0.82) 0%, transparent 70%),
+    radial-gradient(ellipse 46% 36% at 72% 56%, rgba(186, 230, 253, 0.72) 0%, transparent 72%);
+}
+
+.film-atmo-sky-azure .atmo-bright-prism {
+  left: 26%;
+  top: -24%;
+  width: 46%;
+  height: 148%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.28) 32%, rgba(255, 255, 255, 0.78) 50%, rgba(186, 230, 253, 0.34) 68%, transparent 100%);
+  transform: rotate(22deg);
+}
+
+/* Bright 2: Mint Glacier Daylight Aurora (冰川薄荷极光) */
+.film-atmo-mint-prism {
+  background: linear-gradient(140deg, #5EEAD4 0%, #7DD3FC 38%, #C4B5FD 76%, #FBCFE8 100%);
+}
+
+.film-atmo-mint-prism .atmo-bright-w1 {
+  left: -16%;
+  top: -12%;
+  width: 132%;
+  height: 78%;
+  background:
+    radial-gradient(ellipse 44% 40% at 22% 46%, rgba(45, 212, 191, 0.62) 0%, transparent 72%),
+    radial-gradient(ellipse 42% 38% at 54% 50%, rgba(255, 255, 255, 0.68) 0%, transparent 70%),
+    radial-gradient(ellipse 42% 38% at 84% 40%, rgba(167, 139, 250, 0.56) 0%, transparent 74%);
+  transform: rotate(-8deg);
+}
+
+.film-atmo-mint-prism .atmo-bright-w2 {
+  left: -12%;
+  bottom: -14%;
+  width: 124%;
+  height: 70%;
+  background:
+    radial-gradient(ellipse 44% 38% at 26% 58%, rgba(153, 246, 228, 0.66) 0%, transparent 72%),
+    radial-gradient(ellipse 42% 36% at 82% 58%, rgba(244, 114, 182, 0.36) 0%, transparent 72%);
+  transform: rotate(-5deg);
+}
+
+.film-atmo-mint-prism .atmo-bright-prism {
+  left: 24%;
+  top: -22%;
+  width: 52%;
+  height: 144%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.22) 28%, rgba(255, 255, 255, 0.74) 49%, rgba(196, 181, 253, 0.34) 68%, transparent 100%);
+  transform: rotate(22deg);
+}
+
+/* Bright 3: Sakura Peach Breeze (樱花蜜桃日和) */
+.film-atmo-sakura-peach {
+  background: linear-gradient(145deg, #FFBCD6 0%, #FFE0EB 38%, #FFF2E2 72%, #D7F8E8 100%);
+}
+
+.film-atmo-sakura-peach .atmo-bright-w1 {
+  left: -14%;
+  top: -12%;
+  width: 128%;
+  height: 76%;
+  background:
+    radial-gradient(ellipse 44% 40% at 22% 42%, rgba(244, 114, 182, 0.36) 0%, transparent 72%),
+    radial-gradient(ellipse 44% 38% at 54% 48%, rgba(255, 252, 248, 0.84) 0%, transparent 70%),
+    radial-gradient(ellipse 40% 38% at 84% 42%, rgba(253, 186, 116, 0.42) 0%, transparent 74%);
+  transform: rotate(-7deg);
+}
+
+.film-atmo-sakura-peach .atmo-bright-w2 {
+  left: -12%;
+  bottom: -14%;
+  width: 124%;
+  height: 70%;
+  background:
+    radial-gradient(ellipse 44% 38% at 28% 58%, rgba(251, 182, 206, 0.50) 0%, transparent 72%),
+    radial-gradient(ellipse 46% 38% at 76% 60%, rgba(134, 239, 172, 0.46) 0%, transparent 74%);
+  transform: rotate(-4deg);
+}
+
+.film-atmo-sakura-peach .atmo-bright-prism {
+  left: 25%;
+  top: -22%;
+  width: 50%;
+  height: 144%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.24) 30%, rgba(255, 252, 250, 0.74) 50%, rgba(251, 182, 206, 0.28) 68%, transparent 100%);
+  transform: rotate(20deg);
+}
+
+/* Bright 4: Summer Matcha Morning Sunbeam (初夏青柠窗光) */
+.film-atmo-matcha-sunbeam {
+  background: linear-gradient(148deg, #34D399 0%, #6EE7B7 34%, #A7F3D0 64%, #FEF08A 100%);
+}
+
+.film-atmo-matcha-sunbeam .atmo-bright-w1 {
+  inset: 0;
+  background:
+    radial-gradient(ellipse 52% 44% at 18% 28%, rgba(16, 185, 129, 0.42) 0%, transparent 70%),
+    radial-gradient(ellipse 48% 42% at 84% 72%, rgba(253, 224, 71, 0.48) 0%, transparent 72%),
+    radial-gradient(ellipse 46% 36% at 50% 48%, rgba(20, 184, 166, 0.26) 0%, transparent 72%);
+}
+
+.film-atmo-matcha-sunbeam .atmo-bright-w2 {
+  inset: -12%;
+  background: repeating-linear-gradient(
+    118deg,
+    transparent 0px,
+    transparent 120px,
+    rgba(255, 255, 255, 0.28) 120px,
+    rgba(255, 255, 255, 0.28) 205px,
+    transparent 205px,
+    transparent 330px
+  );
+  opacity: 0.85;
+}
+
+.film-atmo-matcha-sunbeam .atmo-bright-prism {
+  left: 28%;
+  top: -20%;
+  width: 44%;
+  height: 140%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.34) 50%, transparent 100%);
+  transform: rotate(18deg);
+}
+
 .film-bg-A {
   background: radial-gradient(ellipse 68% 62% at 50% 48%, #1A1B24 0%, #0E1016 58%, #090A0E 100%);
 }
@@ -269,6 +432,7 @@ body {
   overflow: visible;
   display: flex;
   align-items: center;
+  contain: layout style;
 }
 
 .film-band-top {
@@ -291,6 +455,24 @@ body {
   opacity: 0.96;
 }
 
+.film-band-diag-top.film-band-bright {
+  top: -3.2vh;
+  opacity: 1;
+}
+
+.film-band-diag-bot.film-band-bright {
+  bottom: -2.8vh;
+  opacity: 1;
+}
+
+.film-band-diag-top.film-band-bright-matcha-sunbeam {
+  top: -8.2vh;
+}
+
+.film-band-diag-bot.film-band-bright-matcha-sunbeam {
+  bottom: -7.8vh;
+}
+
 .film-band-wide {
   top: 50%;
   transform: translateY(-50%);
@@ -300,6 +482,7 @@ body {
   display: flex;
   width: max-content;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 @keyframes luminaFilmScrollLeft {
@@ -316,40 +499,58 @@ body {
   background: linear-gradient(180deg, #17181E 0%, #101116 50%, #17181E 100%);
   border-top: 1px solid rgba(255, 255, 255, 0.10);
   border-bottom: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.58);
+  --film-hole-bg: rgba(6, 7, 10, 0.95);
 }
 
 .film-strip-cream {
   background: linear-gradient(180deg, rgba(255, 253, 249, 0.95) 0%, rgba(248, 243, 235, 0.96) 100%);
   border-top: 1px solid rgba(124, 102, 82, 0.18);
   border-bottom: 1px solid rgba(124, 102, 82, 0.18);
-  box-shadow: 0 14px 36px rgba(96, 76, 56, 0.12);
+  --film-hole-bg: rgba(214, 200, 185, 0.88);
 }
 
+/* Harmonized Daylight 35mm Filmstrips for Bright & Fresh Themes (Zero Moving Blur Shadows!) */
+.film-strip-sky-azure {
+  background: linear-gradient(180deg, rgba(242, 250, 255, 0.96) 0%, rgba(226, 243, 255, 0.96) 50%, rgba(242, 250, 255, 0.96) 100%);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.94);
+  border-bottom: 2px solid rgba(56, 189, 248, 0.34);
+  --film-hole-bg: rgba(56, 152, 224, 0.34);
+}
+
+.film-strip-mint-prism {
+  background: linear-gradient(180deg, rgba(243, 254, 252, 0.95) 0%, rgba(235, 246, 255, 0.95) 52%, rgba(245, 241, 255, 0.95) 100%);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.94);
+  border-bottom: 2px solid rgba(45, 212, 191, 0.36);
+  --film-hole-bg: rgba(45, 180, 172, 0.34);
+}
+
+.film-strip-sakura-peach {
+  background: linear-gradient(180deg, rgba(255, 250, 251, 0.96) 0%, rgba(255, 239, 244, 0.96) 50%, rgba(255, 250, 251, 0.96) 100%);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.94);
+  border-bottom: 2px solid rgba(244, 114, 182, 0.34);
+  --film-hole-bg: rgba(236, 132, 168, 0.36);
+}
+
+.film-strip-matcha-sunbeam {
+  background: linear-gradient(180deg, rgba(252, 254, 248, 0.96) 0%, rgba(242, 251, 240, 0.96) 50%, rgba(252, 254, 248, 0.96) 100%);
+  border-top: 1.5px solid rgba(255, 255, 255, 0.94);
+  border-bottom: 2px solid rgba(16, 185, 129, 0.34);
+  --film-hole-bg: rgba(16, 150, 104, 0.34);
+}
+
+/* Pure CSS Repeating 35mm Sprocket Strip (Zero Per-Hole DOM Nodes!) */
 .film-sprockets {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 10px;
   height: 24px;
-  gap: 14px;
-}
-
-.film-hole {
-  width: 16px;
-  height: 10px;
-  border-radius: 3px;
-  flex-shrink: 0;
-}
-
-.film-strip-dark .film-hole {
-  background: rgba(6, 7, 10, 0.95);
-  box-shadow: inset 0 1px 1px #000000, 0 0.5px 0 rgba(255, 255, 255, 0.12);
-}
-
-.film-strip-cream .film-hole {
-  background: rgba(214, 200, 185, 0.88);
-  box-shadow: inset 0 1px 1px rgba(120, 100, 82, 0.28);
+  width: 100%;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 11px,
+    var(--film-hole-bg, rgba(6, 7, 10, 0.95)) 11px 27px,
+    transparent 27px 38px
+  );
+  background-size: 38px 10px;
+  background-position: 0 center;
+  background-repeat: repeat-x;
 }
 
 .film-cell {
@@ -378,6 +579,32 @@ body {
   color: #9C826B;
 }
 
+.film-strip-sky-azure .film-code {
+  color: #0369A1;
+  font-weight: 700;
+}
+
+.film-strip-mint-prism .film-code {
+  color: #0F766E;
+  font-weight: 700;
+}
+
+.film-strip-sakura-peach .film-code {
+  color: #BE185D;
+  font-weight: 700;
+}
+
+.film-strip-matcha-sunbeam .film-code {
+  color: #047857;
+  font-weight: 700;
+}
+
+.film-strip-daylight .film-photo-box {
+  border-radius: 6px;
+  background: #EDF2F7;
+  border: 1px solid rgba(14, 116, 184, 0.12);
+}
+
 .film-photo-box {
   position: relative;
   border-radius: 4px;
@@ -388,7 +615,7 @@ body {
 .film-strip-cream .film-photo-box {
   border-radius: 6px;
   background: #EFE7DC;
-  box-shadow: 0 4px 12px rgba(90, 72, 54, 0.12);
+  border: 1px solid rgba(90, 72, 54, 0.14);
 }
 
 .film-photo-box img {
@@ -397,11 +624,6 @@ body {
   object-fit: cover;
   object-position: center 20%;
   display: block;
-  filter: contrast(1.03) saturate(0.96) sepia(0.05);
-}
-
-.film-strip-cream .film-photo-box img {
-  filter: contrast(0.98) brightness(1.03) saturate(0.93);
 }
 
 .film-diag-glow {
@@ -479,6 +701,92 @@ body {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
   background: linear-gradient(155deg, rgba(255, 252, 248, 0.86) 0%, rgba(248, 243, 236, 0.78) 100%);
+}
+
+/* Bright Daylight Harmonized 3D Frosted Glass Wings (Zero Per-Frame Blur Overhead!) */
+.desktop-stage[data-film-active="true"][data-atmo="sky-azure"] .bento-3d {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.85) 0%, rgba(234, 246, 255, 0.77) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+}
+
+.desktop-stage[data-atmo="sky-azure"] .desktop-widget[data-wing="left"].bento-3d {
+  box-shadow: -6px 10px 0 rgba(56, 189, 248, 0.22), -14px 24px 40px rgba(14, 116, 184, 0.18), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-atmo="sky-azure"] .desktop-widget[data-wing="right"].bento-3d {
+  box-shadow: 6px 10px 0 rgba(56, 189, 248, 0.22), 14px 24px 40px rgba(14, 116, 184, 0.18), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-film-active="true"][data-atmo="mint-prism"] .bento-3d {
+  background: linear-gradient(155deg, rgba(250, 255, 254, 0.85) 0%, rgba(240, 246, 255, 0.75) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+}
+
+.desktop-stage[data-atmo="mint-prism"] .desktop-widget[data-wing="left"].bento-3d {
+  box-shadow: -6px 10px 0 rgba(94, 234, 212, 0.26), -14px 24px 40px rgba(15, 118, 110, 0.16), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-atmo="mint-prism"] .desktop-widget[data-wing="right"].bento-3d {
+  box-shadow: 6px 10px 0 rgba(167, 139, 250, 0.26), 14px 24px 40px rgba(91, 33, 182, 0.14), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-film-active="true"][data-atmo="sakura-peach"] .bento-3d {
+  background: linear-gradient(155deg, rgba(255, 253, 254, 0.86) 0%, rgba(255, 242, 246, 0.77) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+}
+
+.desktop-stage[data-atmo="sakura-peach"] .desktop-widget[data-wing="left"].bento-3d {
+  box-shadow: -6px 10px 0 rgba(244, 114, 182, 0.22), -14px 24px 40px rgba(157, 23, 77, 0.14), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-atmo="sakura-peach"] .desktop-widget[data-wing="right"].bento-3d {
+  box-shadow: 6px 10px 0 rgba(244, 114, 182, 0.22), 14px 24px 40px rgba(157, 23, 77, 0.14), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-atmo="sakura-peach"] .cal-btn-add {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.34);
+  color: #BE123C;
+}
+
+.desktop-stage[data-atmo="sakura-peach"] .cal-cell[data-today="true"] {
+  background: linear-gradient(135deg, #FB7185 0%, #E11D48 100%);
+  box-shadow: 0 6px 16px rgba(225, 29, 72, 0.38);
+}
+
+.desktop-stage[data-film-active="true"][data-atmo="matcha-sunbeam"] .bento-3d {
+  background: linear-gradient(155deg, rgba(254, 255, 252, 0.86) 0%, rgba(242, 252, 246, 0.78) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+}
+
+.desktop-stage[data-atmo="matcha-sunbeam"] .desktop-widget[data-wing="left"].bento-3d {
+  box-shadow: -6px 10px 0 rgba(16, 185, 129, 0.24), -14px 24px 40px rgba(6, 95, 70, 0.16), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-atmo="matcha-sunbeam"] .desktop-widget[data-wing="right"].bento-3d {
+  box-shadow: 6px 10px 0 rgba(16, 185, 129, 0.24), 14px 24px 40px rgba(6, 95, 70, 0.16), inset 0 1.5px 0 #FFFFFF;
+}
+
+.desktop-stage[data-atmo="matcha-sunbeam"] .cal-btn-add {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: #047857;
+}
+
+.desktop-stage[data-atmo="matcha-sunbeam"] .cal-cell[data-today="true"] {
+  background: linear-gradient(135deg, #10B981 0%, #047857 100%);
+  box-shadow: 0 6px 16px rgba(5, 150, 105, 0.38);
+}
+
+.desktop-stage[data-ink="dark"] .cal-btn {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #1E293B;
+}
+
+.desktop-stage[data-film-active="true"] .clock-anniv-pill {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .desktop-stage[data-film-active="true"] .clock-love-ribbon {
@@ -634,6 +942,251 @@ body {
   display: inline-block;
   margin: 0 0.03em;
   opacity: 0.88;
+}
+
+/* Bright Bespoke Clock 1: Sky Crystal Medallion (Century Gothic Azure Gradient) */
+.clock-3d[data-clock-style="sky-crystal"] {
+  padding: 18px 24px 16px;
+  border-radius: 34px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.86) 0%, rgba(236, 247, 255, 0.76) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 24px 54px rgba(14, 116, 184, 0.18),
+    0 4px 14px rgba(56, 189, 248, 0.14),
+    inset 0 2px 0 #FFFFFF;
+}
+
+.clock-3d[data-clock-style="sky-crystal"] .clock-time {
+  font-size: clamp(72px, min(calc(var(--w, 440px) * 0.245), calc(var(--h, 250px) * 0.44)), 108px);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  background: linear-gradient(180deg, #0B3B66 0%, #0284C7 68%, #38BDF8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+}
+
+.clock-3d[data-clock-style="sky-crystal"] .clock-colon {
+  background: linear-gradient(180deg, #38BDF8 0%, #0EA5E9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  margin: 0 0.04em;
+}
+
+.clock-3d[data-clock-style="sky-crystal"] .clock-date-pill {
+  color: #1E4B72;
+  font-size: clamp(13.5px, calc(var(--w, 440px) * 0.036), 16px);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-shadow: none;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(14, 165, 233, 0.22);
+}
+
+.desktop-stage .clock-3d[data-clock-style="sky-crystal"] .clock-love-ribbon,
+.desktop-stage[data-film-active="true"] .clock-3d[data-clock-style="sky-crystal"] .clock-love-ribbon {
+  background: rgba(240, 249, 255, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #164E63;
+  box-shadow: inset 0 1px 0 #FFFFFF;
+  padding: 6px 14px;
+  gap: 8px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sky-crystal"] .love-main-seg,
+.desktop-stage .clock-3d[data-clock-style="sky-crystal"] .love-hms-seg {
+  font-size: 13px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sky-crystal"] .love-hms-seg {
+  border-left-color: rgba(14, 165, 233, 0.28);
+}
+
+.desktop-stage .clock-3d[data-clock-style="sky-crystal"] .love-days-num {
+  color: #0284C7;
+  font-size: 16.5px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sky-crystal"] .love-pulse-dot {
+  background: #38BDF8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.72);
+}
+
+/* Bright Bespoke Clock 2: Mint Glacier Prism Glass (Artifakt Thin Teal-Violet) */
+.clock-3d[data-clock-style="mint-prism"] {
+  padding: 18px 24px 16px;
+  border-radius: 42px;
+  background: linear-gradient(135deg, rgba(245, 255, 253, 0.84) 0%, rgba(242, 247, 255, 0.80) 52%, rgba(251, 243, 255, 0.82) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 24px 56px rgba(79, 70, 229, 0.14),
+    0 0 0 5px rgba(255, 255, 255, 0.30),
+    inset 0 2px 0 #FFFFFF;
+}
+
+.clock-3d[data-clock-style="mint-prism"] .clock-time {
+  font-size: clamp(74px, min(calc(var(--w, 440px) * 0.25), calc(var(--h, 250px) * 0.45)), 112px);
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  background: linear-gradient(125deg, #0D9488 0%, #0284C7 48%, #7C3AED 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+}
+
+.clock-3d[data-clock-style="mint-prism"] .clock-colon {
+  background: linear-gradient(180deg, #14B8A6 0%, #8B5CF6 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.desktop-stage .clock-3d[data-clock-style="mint-prism"] .clock-date-pill {
+  color: #1E3A5F;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.20em;
+  text-shadow: none;
+}
+
+.desktop-stage .clock-3d[data-clock-style="mint-prism"] .clock-love-ribbon,
+.desktop-stage[data-film-active="true"] .clock-3d[data-clock-style="mint-prism"] .clock-love-ribbon {
+  background: linear-gradient(90deg, rgba(240, 253, 250, 0.92), rgba(250, 245, 255, 0.92));
+  border: 1px solid rgba(167, 139, 250, 0.38);
+  color: #312E81;
+  box-shadow: inset 0 1px 0 #FFFFFF;
+  padding: 6px 14px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="mint-prism"] .love-main-seg,
+.desktop-stage .clock-3d[data-clock-style="mint-prism"] .love-hms-seg {
+  font-size: 13px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="mint-prism"] .love-days-num {
+  color: #7C3AED;
+  font-size: 16.5px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="mint-prism"] .love-pulse-dot {
+  background: #14B8A6;
+  box-shadow: 0 0 8px rgba(20, 184, 166, 0.7);
+}
+
+/* Bright Bespoke Clock 3: Sakura Editorial French Keepsake (Bodoni MT + Rose Colon) */
+.clock-3d[data-clock-style="sakura-editorial"] {
+  padding: 20px 26px 18px;
+  border-radius: 30px;
+  background: linear-gradient(160deg, rgba(255, 253, 254, 0.90) 0%, rgba(255, 245, 248, 0.84) 100%);
+  border: 1.5px solid rgba(244, 114, 182, 0.34);
+  outline: 1px solid rgba(255, 255, 255, 0.92);
+  outline-offset: -7px;
+  box-shadow: 0 24px 52px rgba(157, 23, 77, 0.15), inset 0 1px 0 #FFFFFF;
+}
+
+.clock-3d[data-clock-style="sakura-editorial"] .clock-time {
+  font-size: clamp(76px, min(calc(var(--w, 440px) * 0.255), calc(var(--h, 250px) * 0.45)), 114px);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: #4A1D31;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.95);
+}
+
+.clock-3d[data-clock-style="sakura-editorial"] .clock-colon {
+  color: #E11D48;
+  -webkit-text-fill-color: #E11D48;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sakura-editorial"] .clock-date-pill {
+  font-family: "Noto Serif SC", var(--lumina-ui-font), serif;
+  color: #7D3C55;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.20em;
+  text-shadow: none;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sakura-editorial"] .clock-love-ribbon,
+.desktop-stage[data-film-active="true"] .clock-3d[data-clock-style="sakura-editorial"] .clock-love-ribbon {
+  background: rgba(255, 241, 245, 0.94);
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  color: #6B233D;
+  box-shadow: none;
+  padding: 6px 14px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sakura-editorial"] .love-main-seg,
+.desktop-stage .clock-3d[data-clock-style="sakura-editorial"] .love-hms-seg {
+  font-size: 13px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sakura-editorial"] .love-days-num {
+  font-family: "Bodoni MT", "Georgia", serif;
+  font-size: 19px;
+  color: #E11D48;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sakura-editorial"] .love-pulse-dot {
+  background: #F43F5E;
+}
+
+/* Bright Bespoke Clock 4: Sunlit White Porcelain Depth Hero (iOS Lock Screen Vibe) */
+.clock-3d[data-clock-style="sunlit-hero"] {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.clock-3d[data-clock-style="sunlit-hero"] .clock-time {
+  font-size: clamp(82px, min(calc(var(--w, 440px) * 0.285), calc(var(--h, 250px) * 0.52)), 132px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+  text-shadow:
+    0 2px 0 rgba(255, 255, 255, 0.85),
+    0 10px 28px rgba(6, 95, 70, 0.28),
+    0 3px 8px rgba(6, 95, 70, 0.20);
+}
+
+.clock-3d[data-clock-style="sunlit-hero"] .clock-colon {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.desktop-stage .clock-3d[data-clock-style="sunlit-hero"] .clock-date-pill {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  border-radius: 999px;
+  padding: 5px 18px;
+  color: #065F46;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-shadow: none;
+  box-shadow: 0 8px 20px rgba(6, 95, 70, 0.14);
+}
+
+.desktop-stage .clock-3d[data-clock-style="sunlit-hero"] .clock-love-ribbon,
+.desktop-stage[data-film-active="true"] .clock-3d[data-clock-style="sunlit-hero"] .clock-love-ribbon {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.98);
+  color: #065F46;
+  box-shadow: 0 12px 28px rgba(6, 95, 70, 0.16);
+  padding: 6px 14px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sunlit-hero"] .love-days-num {
+  color: #059669;
+  font-size: 16.5px;
+}
+
+.desktop-stage .clock-3d[data-clock-style="sunlit-hero"] .love-pulse-dot {
+  background: #10B981;
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
 }
 
 /* Style 1 (Default): Liquid Frosted Glass (zero offscreen filter:drop-shadow overhead at 240Hz) */
