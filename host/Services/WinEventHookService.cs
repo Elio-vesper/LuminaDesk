@@ -42,6 +42,7 @@ public sealed class WinEventHookService : IDisposable
     private int _sessionInteractive = 1;
     private int _fgPending;
     private int _appsPending;
+    private long _lastDesktopRevealTick;
     private bool _started;
     private bool _disposed;
 
@@ -55,6 +56,19 @@ public sealed class WinEventHookService : IDisposable
     {
         return string.Equals(className, "Progman", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(className, "WorkerW", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Extends the window-list snapshot coalesce delay immediately after a Win+D / Show Desktop
+    /// reveal so Explorer's minimize-all burst finishes smoothly before Dock/Island re-enumerate.
+    /// </summary>
+    public static int ResolveWindowListDebounceMs(long msSinceDesktopReveal, int baseDelayMs)
+    {
+        if (msSinceDesktopReveal >= 0 && msSinceDesktopReveal < 600)
+        {
+            return Math.Max(baseDelayMs, 480);
+        }
+        return baseDelayMs;
     }
 
     public WinEventHookService()
@@ -161,10 +175,11 @@ public sealed class WinEventHookService : IDisposable
 
         if (signal == WindowHookSignal.ForegroundChanged)
         {
-            // Zero-delay Win+D / Show Desktop fast path: raise DesktopCanvasForm above Progman
-            // and hide taskbar immediately (<5ms) instead of waiting for a 400ms timer tick!
+            // Zero-delay Win+D / Show Desktop fast path: suppress taskbar flash asynchronously
+            // and coalesce the incoming minimize-all window-list burst until the reveal settles.
             if (IsDesktopShellClass(GetClassNameFast(hwnd)))
             {
+                Interlocked.Exchange(ref _lastDesktopRevealTick, Environment.TickCount64);
                 try { DesktopRevealedImmediately?.Invoke(); } catch { }
             }
             ScheduleForegroundFlush();
@@ -196,11 +211,14 @@ public sealed class WinEventHookService : IDisposable
     private void ScheduleWindowListFlush(int delayMs = 240)
     {
         if (_disposed) return;
+        long lastReveal = Interlocked.Read(ref _lastDesktopRevealTick);
+        long msSinceReveal = lastReveal > 0 ? Environment.TickCount64 - lastReveal : long.MaxValue;
+        int effectiveDelay = ResolveWindowListDebounceMs(msSinceReveal, delayMs);
         if (Interlocked.Exchange(ref _appsPending, 1) == 0)
         {
             lock (_debounceLock)
             {
-                if (!_disposed) _appsDebounceTimer.Change(delayMs, Timeout.Infinite);
+                if (!_disposed) _appsDebounceTimer.Change(effectiveDelay, Timeout.Infinite);
             }
         }
     }

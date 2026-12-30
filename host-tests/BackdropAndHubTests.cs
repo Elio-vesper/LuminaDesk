@@ -162,4 +162,139 @@ public class BackdropAndHubTests
         Assert.Equal("", emptyTitle);
         Assert.Equal("", emptyArtist);
     }
+
+    [Fact]
+    public void DesktopShellAttachment_RaisedDesktopWin11_EmbedsLayeredChildInProgmanAboveDefViewWhenIconsHidden()
+    {
+        var progman = new IntPtr(0x101CA);
+        var defView = new IntPtr(0x101CE);
+        var childWorkerW = new IntPtr(0x2014C);
+        var topology = new DesktopShellTopology(
+            Progman: progman,
+            IsRaisedDesktop: true,
+            ShellDefView: defView,
+            ShellDefViewHost: progman,
+            BackgroundWorkerW: childWorkerW);
+
+        var plan = DesktopShellAttachment.ResolveAttachmentPlan(topology, hideNativeDesktopIcons: true);
+
+        Assert.Equal(DesktopShellAttachMode.ProgmanRaisedDesktop, plan.Mode);
+        Assert.Equal(progman, plan.ParentHandle);
+        Assert.Equal(IntPtr.Zero, plan.InsertAfter); // HWND_TOP above SHELLDLL_DefView & WorkerW for direct interaction
+        Assert.True(plan.RequiresLayeredChild);
+        Assert.False(plan.NeedsSpawnWorkerW); // Existing WorkerW must NOT receive 0x052C
+        Assert.True(plan.EnsureWorkerWAtBottom);
+    }
+
+    [Fact]
+    public void DesktopShellAttachment_RaisedDesktopWin11_PlacesBelowDefViewWhenNativeIconsShown()
+    {
+        var progman = new IntPtr(0x101CA);
+        var defView = new IntPtr(0x101CE);
+        var childWorkerW = new IntPtr(0x2014C);
+        var topology = new DesktopShellTopology(
+            Progman: progman,
+            IsRaisedDesktop: true,
+            ShellDefView: defView,
+            ShellDefViewHost: progman,
+            BackgroundWorkerW: childWorkerW);
+
+        var plan = DesktopShellAttachment.ResolveAttachmentPlan(topology, hideNativeDesktopIcons: false);
+
+        Assert.Equal(DesktopShellAttachMode.ProgmanRaisedDesktop, plan.Mode);
+        Assert.Equal(progman, plan.ParentHandle);
+        Assert.Equal(defView, plan.InsertAfter); // Below SHELLDLL_DefView so native icons stay visible & clickable
+        Assert.True(plan.RequiresLayeredChild);
+        Assert.False(plan.NeedsSpawnWorkerW);
+        Assert.True(plan.EnsureWorkerWAtBottom);
+    }
+
+    [Fact]
+    public void DesktopShellAttachment_LegacyDesktop_EmbedsInShellHostOrBackgroundWorkerW()
+    {
+        var progman = new IntPtr(0x100EC);
+        var defView = new IntPtr(0x100EE);
+        var defViewHost = new IntPtr(0x10190);
+        var bgWorkerW = new IntPtr(0x100B8A);
+
+        var topologyWithWorker = new DesktopShellTopology(
+            Progman: progman,
+            IsRaisedDesktop: false,
+            ShellDefView: defView,
+            ShellDefViewHost: defViewHost,
+            BackgroundWorkerW: bgWorkerW);
+
+        // Icons hidden: attach to DefView host at HWND_TOP so interactive widgets receive clicks directly
+        var hiddenPlan = DesktopShellAttachment.ResolveAttachmentPlan(topologyWithWorker, hideNativeDesktopIcons: true);
+        Assert.Equal(DesktopShellAttachMode.LegacyShellHost, hiddenPlan.Mode);
+        Assert.Equal(defViewHost, hiddenPlan.ParentHandle);
+        Assert.Equal(IntPtr.Zero, hiddenPlan.InsertAfter);
+        Assert.False(hiddenPlan.RequiresLayeredChild);
+        Assert.False(hiddenPlan.NeedsSpawnWorkerW);
+
+        // Icons shown: attach to background WorkerW behind SHELLDLL_DefView
+        var shownPlan = DesktopShellAttachment.ResolveAttachmentPlan(topologyWithWorker, hideNativeDesktopIcons: false);
+        Assert.Equal(DesktopShellAttachMode.LegacyBackgroundWorkerW, shownPlan.Mode);
+        Assert.Equal(bgWorkerW, shownPlan.ParentHandle);
+        Assert.False(shownPlan.NeedsSpawnWorkerW);
+
+        // Missing background WorkerW on legacy desktop requests 0x052C spawn ONLY when absent
+        var missingWorkerTopology = topologyWithWorker with { BackgroundWorkerW = IntPtr.Zero };
+        var spawnPlan = DesktopShellAttachment.ResolveAttachmentPlan(missingWorkerTopology, hideNativeDesktopIcons: false);
+        Assert.True(spawnPlan.NeedsSpawnWorkerW);
+    }
+
+    [Fact]
+    public void DesktopShellAttachment_FallbackWhenProgmanMissing_AndComputesMultiMonitorRelativeRect()
+    {
+        var missing = new DesktopShellTopology(IntPtr.Zero, false, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        var fallback = DesktopShellAttachment.ResolveAttachmentPlan(missing, hideNativeDesktopIcons: true);
+        Assert.Equal(DesktopShellAttachMode.TopLevelFallback, fallback.Mode);
+        Assert.Equal(IntPtr.Zero, fallback.ParentHandle);
+
+        // Single monitor: Progman at (0,0), Primary at (0,0,1707,1067) -> (0,0,1707,1067)
+        var single = DesktopShellAttachment.ComputeRelativeBounds(
+            new System.Drawing.Rectangle(0, 0, 1707, 1067),
+            new System.Drawing.Rectangle(0, 0, 1707, 1067));
+        Assert.Equal(new System.Drawing.Rectangle(0, 0, 1707, 1067), single);
+
+        // Multi-monitor with secondary screen on the left (-1920..0): Progman left is -1920, Primary left is 0 -> relX = +1920
+        var multi = DesktopShellAttachment.ComputeRelativeBounds(
+            new System.Drawing.Rectangle(0, 0, 2560, 1440),
+            new System.Drawing.Rectangle(-1920, 0, 4480, 1440));
+        Assert.Equal(new System.Drawing.Rectangle(1920, 0, 2560, 1440), multi);
+    }
+
+    [Fact]
+    public void DesktopShellAttachment_WebView2ArgsDisableOcclusionEvictionAndEnableGpuFastPath()
+    {
+        var args = DesktopShellAttachment.BuildWebView2BrowserArguments();
+        Assert.Contains("CalculateNativeWinOcclusion", args);
+        Assert.Contains("PaintHolding", args);
+        Assert.Contains("--disable-backgrounding-occluded-windows", args);
+        Assert.Contains("--disable-background-timer-throttling", args);
+        Assert.Contains("--enable-gpu-rasterization", args);
+        Assert.Contains("--use-angle=d3d11", args);
+
+        // Explorer restart re-attachment check
+        var prog1 = new IntPtr(0x101CA);
+        var prog2 = new IntPtr(0x20200);
+        Assert.False(DesktopShellAttachment.ShouldReattachAfterShellEvent(prog1, prog1, prog1, attachedParentAlive: true));
+        Assert.True(DesktopShellAttachment.ShouldReattachAfterShellEvent(IntPtr.Zero, prog1, prog1, attachedParentAlive: true));
+        Assert.True(DesktopShellAttachment.ShouldReattachAfterShellEvent(prog1, prog1, prog2, attachedParentAlive: true));
+        Assert.True(DesktopShellAttachment.ShouldReattachAfterShellEvent(prog1, prog1, prog1, attachedParentAlive: false));
+        // On legacy pre-24H2 WorkerW attachment, attachedParent != liveProgman is normal when WorkerW is alive
+        var workerW = new IntPtr(0x100B8A);
+        Assert.False(DesktopShellAttachment.ShouldReattachAfterShellEvent(
+            workerW, workerW, prog1, attachedParentAlive: true, DesktopShellAttachMode.LegacyBackgroundWorkerW));
+    }
+
+    [Fact]
+    public void WinEventHookService_CoalescesWindowListRefreshLongerImmediatelyAfterDesktopReveal()
+    {
+        Assert.Equal(480, WinEventHookService.ResolveWindowListDebounceMs(msSinceDesktopReveal: 50, baseDelayMs: 240));
+        Assert.Equal(480, WinEventHookService.ResolveWindowListDebounceMs(msSinceDesktopReveal: 350, baseDelayMs: 240));
+        Assert.Equal(240, WinEventHookService.ResolveWindowListDebounceMs(msSinceDesktopReveal: 900, baseDelayMs: 240));
+        Assert.Equal(550, WinEventHookService.ResolveWindowListDebounceMs(msSinceDesktopReveal: 100, baseDelayMs: 550));
+    }
 }

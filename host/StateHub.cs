@@ -236,14 +236,15 @@ public sealed class StateHub : ApplicationContext
 
         _winEventHook.DesktopRevealedImmediately += () =>
         {
-            // Zero-delay Win+D / Show Desktop response: raise DesktopCanvasForm above Progman,
-            // suppress native taskbar flash asynchronously, and notify desktop visibility in <5ms.
+            // Zero-delay Win+D / Show Desktop response: when DesktopCanvasForm is natively
+            // embedded in Progman/WorkerW, Windows moves them together atomically (zero Z-order
+            // fighting). Only re-verify attachment if detached, hide taskbar async, and unpause.
             RunOnUi(() =>
             {
                 if (_disposing) return;
-                if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible)
+                if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible && !_desktopForm.IsAttachedToDesktopShell)
                 {
-                    _desktopForm.SyncDesktopZOrder();
+                    _desktopForm.AttachOrSyncDesktopShell(GetModuleBool("hideNativeDesktopIcons", true));
                 }
                 _shellVisibility.EnforceTaskbarHiddenIfNeeded();
                 UpdateDesktopOcclusionIfChanged();
@@ -345,13 +346,14 @@ public sealed class StateHub : ApplicationContext
                 "LuminaDesk",
                 "WebView2Data");
             CoreWebView2Environment? env = null;
+            var envOptions = new CoreWebView2EnvironmentOptions(DesktopShellAttachment.BuildWebView2BrowserArguments());
             Exception? lastBootEx = null;
             int[] retryDelaysMs = { 500, 1000, 2000, 3000, 4000 };
             for (int attempt = 0; attempt <= retryDelaysMs.Length; attempt++)
             {
                 try
                 {
-                    env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+                    env = await CoreWebView2Environment.CreateAsync(null, userDataDir, envOptions);
                     break;
                 }
                 catch (Exception ex) when (attempt < retryDelaysMs.Length && !_disposing)
@@ -1362,18 +1364,19 @@ public sealed class StateHub : ApplicationContext
 
         ApplyDesktopBackdropOpacity();
         bool desktopOn = GetModuleBool("desktopCanvas", true);
+        bool hideIcons = GetModuleBool("hideNativeDesktopIcons", true);
         if (desktopOn)
         {
-            _desktopForm.SyncToPrimaryMonitor();
             if (!_desktopForm.Visible) _desktopForm.Show();
-            _desktopForm.SendToDesktopBottom();
+            _desktopForm.AttachOrSyncDesktopShell(hideIcons);
         }
-        else if (_desktopForm.Visible)
+        else if (_desktopForm.Visible || _desktopForm.IsAttachedToDesktopShell)
         {
-            _desktopForm.Hide();
+            _desktopForm.DetachFromDesktopShell();
+            if (_desktopForm.Visible) _desktopForm.Hide();
         }
 
-        _shellVisibility.SetNativeDesktopIconsHidden(GetModuleBool("hideNativeDesktopIcons", true));
+        _shellVisibility.SetNativeDesktopIconsHidden(hideIcons);
         _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
 
         bool dockOn = GetModuleBool("dock", true) && !_latestFullscreen.IsFullscreen;
@@ -1398,7 +1401,7 @@ public sealed class StateHub : ApplicationContext
         {
             if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible)
             {
-                _desktopForm.SyncDesktopZOrder();
+                _desktopForm.EnsureDesktopShellAttachment(GetModuleBool("hideNativeDesktopIcons", true));
             }
             _shellVisibility.EnforceTaskbarHiddenIfNeeded();
             _shellVisibility.EnforceDesktopIconsHiddenIfNeeded();
@@ -1580,7 +1583,7 @@ public sealed class StateHub : ApplicationContext
 
         try { _settingsForm.AllowRealClose(); _settingsForm.Close(); } catch { }
         try { _dockForm.Close(); } catch { }
-        try { _desktopForm.Close(); } catch { }
+        try { _desktopForm.DetachFromDesktopShell(); _desktopForm.Close(); } catch { }
         try { _islandForm.Close(); } catch { }
 
         ExitThread();

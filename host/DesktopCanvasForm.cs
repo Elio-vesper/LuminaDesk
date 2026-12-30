@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.Runtime.InteropServices;
+using LuminaDesk.Services;
 
 namespace LuminaDesk;
 
@@ -7,9 +8,23 @@ public readonly record struct DesktopZOrderPlacement(bool NeedsMove, IntPtr Inse
 
 public sealed class DesktopCanvasForm : WebSurfaceForm
 {
+    private static readonly uint TaskbarCreatedMessage = RegisterWindowMessage("TaskbarCreated");
+
     private bool _inZSync;
     private bool _inputFocusMode;
     private IntPtr _cachedDesktopShell;
+    private IntPtr _attachedParent;
+    private DesktopShellAttachMode _attachedMode = DesktopShellAttachMode.TopLevelFallback;
+    private bool _lastHideNativeDesktopIcons = true;
+    private Rectangle _lastAppliedScreenBounds;
+
+    public bool IsAttachedToDesktopShell =>
+        !IsDisposed &&
+        IsHandleCreated &&
+        _attachedParent != IntPtr.Zero &&
+        DesktopShellAttachment.IsAttachedToParent(Handle, _attachedParent);
+
+    public DesktopShellAttachMode AttachedMode => _attachedMode;
 
     public DesktopCanvasForm()
     {
@@ -52,6 +67,15 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     {
         if (IsDisposed || !IsHandleCreated) return;
         _inputFocusMode = active;
+        if (IsAttachedToDesktopShell)
+        {
+            if (active)
+            {
+                Services.RunningAppsService.ForceFocusWindow(_attachedParent);
+                SetFocus(Handle);
+            }
+            return;
+        }
         int ex = GetWindowLong(Handle, GWL_EXSTYLE);
         if (active) ex &= ~WS_EX_NOACTIVATE;
         else ex |= WS_EX_NOACTIVATE;
@@ -59,6 +83,98 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
         if (active)
         {
             Services.RunningAppsService.ForceFocusWindow(Handle);
+        }
+    }
+
+    /// <summary>
+    /// Embeds this desktop canvas natively inside Windows' Progman/WorkerW shell tree so
+    /// Win+D / Show Desktop raises Progman + LuminaDesk as a single atomic DWM visual
+    /// (0ms native wallpaper flash, zero Z-order fighting). Falls back to top-level Z-order
+    /// anchoring only if Explorer is temporarily unavailable.
+    /// </summary>
+    public bool AttachOrSyncDesktopShell(bool hideNativeDesktopIcons)
+    {
+        if (IsDisposed || !IsHandleCreated) return false;
+        var screen = Screen.PrimaryScreen;
+        if (screen is null) return false;
+
+        bool iconsModeChanged = _lastHideNativeDesktopIcons != hideNativeDesktopIcons;
+        _lastHideNativeDesktopIcons = hideNativeDesktopIcons;
+
+        var currentParent = DesktopShellAttachment.GetCurrentParent(Handle);
+        var liveProgman = DesktopShellAttachment.FindLiveProgman();
+        bool alive = DesktopShellAttachment.IsWindowAlive(_attachedParent);
+        bool needsReattach =
+            _attachedMode == DesktopShellAttachMode.TopLevelFallback ||
+            iconsModeChanged ||
+            DesktopShellAttachment.ShouldReattachAfterShellEvent(currentParent, _attachedParent, liveProgman, alive, _attachedMode);
+
+        if (!needsReattach)
+        {
+            if (_lastAppliedScreenBounds != screen.Bounds)
+            {
+                _lastAppliedScreenBounds = screen.Bounds;
+                DesktopShellAttachment.ApplyRelativeBoundsAndOrder(
+                    Handle,
+                    _attachedParent,
+                    IntPtr.Zero,
+                    screen.Bounds,
+                    updateZOrder: false);
+            }
+            return true;
+        }
+
+        _inZSync = true;
+        try
+        {
+            if (DesktopShellAttachment.TryAttachWindow(Handle, screen.Bounds, hideNativeDesktopIcons, out var plan))
+            {
+                _attachedParent = plan.ParentHandle;
+                _attachedMode = plan.Mode;
+                _lastAppliedScreenBounds = screen.Bounds;
+                return true;
+            }
+        }
+        finally
+        {
+            _inZSync = false;
+        }
+
+        // Shell not ready yet: keep clean fallback Z-order until Progman appears.
+        _attachedParent = IntPtr.Zero;
+        _attachedMode = DesktopShellAttachMode.TopLevelFallback;
+        SyncDesktopZOrder();
+        return false;
+    }
+
+    public void EnsureDesktopShellAttachment(bool hideNativeDesktopIcons)
+    {
+        if (IsDisposed || !IsHandleCreated || !Visible) return;
+        if (IsAttachedToDesktopShell && _lastHideNativeDesktopIcons == hideNativeDesktopIcons)
+        {
+            var liveProgman = DesktopShellAttachment.FindLiveProgman();
+            if (!DesktopShellAttachment.ShouldReattachAfterShellEvent(
+                    DesktopShellAttachment.GetCurrentParent(Handle),
+                    _attachedParent,
+                    liveProgman,
+                    attachedParentAlive: true,
+                    attachedMode: _attachedMode))
+            {
+                return; // O(1) healthy fast path — zero SetWindowPos calls!
+            }
+        }
+        AttachOrSyncDesktopShell(hideNativeDesktopIcons);
+    }
+
+    public void DetachFromDesktopShell()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        var prev = _attachedParent;
+        _attachedParent = IntPtr.Zero;
+        _attachedMode = DesktopShellAttachMode.TopLevelFallback;
+        if (prev != IntPtr.Zero || DesktopShellAttachment.GetCurrentParent(Handle) != IntPtr.Zero)
+        {
+            DesktopShellAttachment.DetachWindow(Handle, prev);
         }
     }
 
@@ -165,6 +281,17 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     {
         var screen = Screen.PrimaryScreen;
         if (screen is null) return;
+        if (IsAttachedToDesktopShell)
+        {
+            _lastAppliedScreenBounds = screen.Bounds;
+            DesktopShellAttachment.ApplyRelativeBoundsAndOrder(
+                Handle,
+                _attachedParent,
+                IntPtr.Zero,
+                screen.Bounds,
+                updateZOrder: false);
+            return;
+        }
         Bounds = screen.Bounds;
         SyncDesktopZOrder();
     }
@@ -172,6 +299,7 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     public void SyncDesktopZOrder()
     {
         if (!IsHandleCreated || IsDisposed || !Visible) return;
+        if (IsAttachedToDesktopShell) return; // Embedded in Progman/WorkerW — OS handles Win+D atomically.
 
         if (IsIconic(Handle))
         {
@@ -210,22 +338,49 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        BackdropController.ExtendTransparentFrame(Handle);
-        SyncDesktopZOrder();
+        DesktopShellAttachment.ExcludeFromAeroPeek(Handle);
+        if (!IsAttachedToDesktopShell)
+        {
+            BackdropController.ExtendTransparentFrame(Handle);
+            SyncDesktopZOrder();
+        }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        DetachFromDesktopShell();
+        base.OnFormClosing(e);
     }
 
     protected override void WndProc(ref Message m)
     {
+        if (TaskbarCreatedMessage != 0 && m.Msg == (int)TaskbarCreatedMessage)
+        {
+            // Explorer restarted (or shell topology changed): re-verify and re-attach cleanly.
+            try
+            {
+                BeginInvoke(() =>
+                {
+                    if (!IsDisposed && Visible)
+                    {
+                        _cachedDesktopShell = IntPtr.Zero;
+                        AttachOrSyncDesktopShell(_lastHideNativeDesktopIcons);
+                    }
+                });
+            }
+            catch { }
+        }
+
         if (m.Msg == WM_MOUSEACTIVATE)
         {
-            if (!_inputFocusMode)
+            if (!IsAttachedToDesktopShell && !_inputFocusMode)
             {
                 m.Result = new IntPtr(MA_NOACTIVATE);
                 return;
             }
         }
 
-        if (m.Msg == WM_WINDOWPOSCHANGING && m.LParam != IntPtr.Zero && !_inZSync)
+        if (m.Msg == WM_WINDOWPOSCHANGING && m.LParam != IntPtr.Zero && !_inZSync && !IsAttachedToDesktopShell)
         {
             var wp = Marshal.PtrToStructure<WINDOWPOS>(m.LParam);
             var desktopShell = FindDesktopShellWindow();
@@ -346,6 +501,8 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool ReleaseCapture();
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string lpString);
 }
