@@ -234,9 +234,25 @@ public sealed class StateHub : ApplicationContext
         _connectivityService.Changed += conn =>
             _islandForm.PostEvent("connectivity.changed", conn);
 
+        _winEventHook.DesktopRevealedImmediately += () =>
+        {
+            // Zero-delay Win+D / Show Desktop response: raise DesktopCanvasForm above Progman,
+            // suppress native taskbar flash asynchronously, and notify desktop visibility in <5ms.
+            RunOnUi(() =>
+            {
+                if (_disposing) return;
+                if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible)
+                {
+                    _desktopForm.SyncDesktopZOrder();
+                }
+                _shellVisibility.EnforceTaskbarHiddenIfNeeded();
+                UpdateDesktopOcclusionIfChanged();
+            });
+        };
         _winEventHook.ForegroundOrFullscreenSignal += () =>
         {
             _fullscreenService.NotifyExternalEvent();
+            RunOnUi(UpdateDesktopOcclusionIfChanged);
         };
         _winEventHook.WindowListSignal += () =>
         {
@@ -278,6 +294,17 @@ public sealed class StateHub : ApplicationContext
         }
     }
 
+    private void UpdateDesktopOcclusionIfChanged()
+    {
+        if (_disposing) return;
+        bool occluded = _fullscreenService.IsDesktopOccluded();
+        if (occluded != _lastDesktopOccluded)
+        {
+            _lastDesktopOccluded = occluded;
+            _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
+        }
+    }
+
     private async Task ReclaimIdleSurfaceMemoryAsync(bool force)
     {
         if (_disposing) return;
@@ -292,9 +319,11 @@ public sealed class StateHub : ApplicationContext
                 await _dockForm.ReclaimIdleMemoryAsync(force);
             }
             await _islandForm.ReclaimIdleMemoryAsync(force, minIdleMs: 120_000);
-            if (force || _lastDesktopOccluded || _latestFullscreen.IsFullscreen)
+            // Keep desktop filmstrip VRAM hot during active sessions so Win+D is instant;
+            // only purge desktop memory when session is locked (force == true).
+            if (WebSurfaceForm.ShouldReclaimDesktopCanvasMemory(sessionLocked: force, desktopOccluded: _lastDesktopOccluded))
             {
-                await _desktopForm.ReclaimIdleMemoryAsync(force, minIdleMs: 90_000);
+                await _desktopForm.ReclaimIdleMemoryAsync(force: true, minIdleMs: 0);
             }
         }
         catch { }
@@ -1373,13 +1402,7 @@ public sealed class StateHub : ApplicationContext
             }
             _shellVisibility.EnforceTaskbarHiddenIfNeeded();
             _shellVisibility.EnforceDesktopIconsHiddenIfNeeded();
-
-            bool occluded = _fullscreenService.IsDesktopOccluded();
-            if (occluded != _lastDesktopOccluded)
-            {
-                _lastDesktopOccluded = occluded;
-                _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
-            }
+            UpdateDesktopOcclusionIfChanged();
         }
         var screen = Screen.PrimaryScreen;
         if (screen is null) return;

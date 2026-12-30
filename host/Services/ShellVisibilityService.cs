@@ -72,15 +72,17 @@ public sealed class ShellVisibilityService
         try
         {
             int cmd = hidden ? SW_HIDE : SW_SHOW;
+            // Strictly use non-blocking ShowWindowAsync so hiding Shell_TrayWnd during Win+D
+            // NEVER stalls explorer.exe's window-minimize animation or LuminaDesk's UI thread!
             var primary = FindWindow("Shell_TrayWnd", null);
-            if (primary != IntPtr.Zero) ShowWindow(primary, cmd);
+            if (primary != IntPtr.Zero) ShowWindowAsync(primary, cmd);
 
             IntPtr secondary = IntPtr.Zero;
             while (true)
             {
                 secondary = FindWindowEx(IntPtr.Zero, secondary, "Shell_SecondaryTrayWnd", null);
                 if (secondary == IntPtr.Zero) break;
-                ShowWindow(secondary, cmd);
+                ShowWindowAsync(secondary, cmd);
             }
             _weHidTaskbar = hidden;
         }
@@ -263,7 +265,7 @@ public sealed class ShellVisibilityService
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
-    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);

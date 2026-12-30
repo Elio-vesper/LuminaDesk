@@ -46,9 +46,16 @@ public sealed class WinEventHookService : IDisposable
     private bool _disposed;
 
     public event Action? ForegroundOrFullscreenSignal;
+    public event Action? DesktopRevealedImmediately;
     public event Action? WindowListSignal;
 
     public bool IsSessionInteractive => Volatile.Read(ref _sessionInteractive) != 0;
+
+    public static bool IsDesktopShellClass(string? className)
+    {
+        return string.Equals(className, "Progman", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(className, "WorkerW", StringComparison.OrdinalIgnoreCase);
+    }
 
     public WinEventHookService()
     {
@@ -154,6 +161,12 @@ public sealed class WinEventHookService : IDisposable
 
         if (signal == WindowHookSignal.ForegroundChanged)
         {
+            // Zero-delay Win+D / Show Desktop fast path: raise DesktopCanvasForm above Progman
+            // and hide taskbar immediately (<5ms) instead of waiting for a 400ms timer tick!
+            if (IsDesktopShellClass(GetClassNameFast(hwnd)))
+            {
+                try { DesktopRevealedImmediately?.Invoke(); } catch { }
+            }
             ScheduleForegroundFlush();
         }
         else if (signal == WindowHookSignal.WindowLifecycleChanged)
@@ -271,8 +284,18 @@ public sealed class WinEventHookService : IDisposable
     [DllImport("user32.dll")]
     private static extern bool PostThreadMessage(uint idThread, uint msg, IntPtr wParam, IntPtr lParam);
 
+    private static string GetClassNameFast(IntPtr hwnd)
+    {
+        var sb = new System.Text.StringBuilder(64);
+        int len = GetClassName(hwnd, sb, sb.Capacity);
+        return len > 0 ? sb.ToString() : "";
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetParent(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
 
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();

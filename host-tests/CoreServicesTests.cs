@@ -258,6 +258,11 @@ public class CoreServicesTests
         // Title change & move/resize end
         Assert.Equal(WindowHookSignal.TitleOrRectChanged, WinEventHookService.ClassifyWinEvent(0x800C, 0, isInteractive: true));
         Assert.Equal(WindowHookSignal.TitleOrRectChanged, WinEventHookService.ClassifyWinEvent(0x000B, 0, isInteractive: true));
+
+        // Desktop shell foreground detection for 0ms Win+D reveal
+        Assert.True(WinEventHookService.IsDesktopShellClass("Progman"));
+        Assert.True(WinEventHookService.IsDesktopShellClass("WorkerW"));
+        Assert.False(WinEventHookService.IsDesktopShellClass("Chrome_WidgetWin_1"));
     }
 
     [Fact]
@@ -267,6 +272,11 @@ public class CoreServicesTests
         Assert.False(WebSurfaceForm.ShouldReclaimWebViewMemory(webReady: false, isFocused: false, idleMs: 90_000, minIdleMs: 60_000));
         Assert.False(WebSurfaceForm.ShouldReclaimWebViewMemory(webReady: true, isFocused: true, idleMs: 90_000, minIdleMs: 60_000));
         Assert.False(WebSurfaceForm.ShouldReclaimWebViewMemory(webReady: true, isFocused: false, idleMs: 10_000, minIdleMs: 60_000));
+
+        // Keep desktop filmstrip textures hot in VRAM while session is active so Win+D never stutters;
+        // only purge desktop canvas memory when the workstation is actually locked.
+        Assert.False(WebSurfaceForm.ShouldReclaimDesktopCanvasMemory(sessionLocked: false, desktopOccluded: true));
+        Assert.True(WebSurfaceForm.ShouldReclaimDesktopCanvasMemory(sessionLocked: true, desktopOccluded: true));
     }
 
     [Fact]

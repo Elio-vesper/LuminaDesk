@@ -204,6 +204,7 @@ export async function bootDesktopCanvas() {
   }
 
   let filmRafId = 0;
+  let filmResumeTimer = 0;
   let filmLastTick = 0;
   let filmTracks = [];
   let auroraWaves = [];
@@ -211,6 +212,10 @@ export async function bootDesktopCanvas() {
   let auroraAccum = 0;
 
   function stopFilmTicker() {
+    if (filmResumeTimer) {
+      clearTimeout(filmResumeTimer);
+      filmResumeTimer = 0;
+    }
     if (filmRafId) {
       cancelAnimationFrame(filmRafId);
       filmRafId = 0;
@@ -307,8 +312,16 @@ export async function bootDesktopCanvas() {
       }));
     }
 
-    if (shouldPause) stopFilmTicker();
-    else startFilmTicker();
+    if (shouldPause) {
+      stopFilmTicker();
+    } else if (!filmRafId && !filmResumeTimer) {
+      // Wait 180ms after desktop reveal (e.g. Win+D) so Windows' minimize transition finishes at
+      // locked 240Hz without fighting WebView2's first filmstrip scroll frame.
+      filmResumeTimer = setTimeout(() => {
+        filmResumeTimer = 0;
+        startFilmTicker();
+      }, 180);
+    }
   }
 
   function renderEntryIcon(entry) {

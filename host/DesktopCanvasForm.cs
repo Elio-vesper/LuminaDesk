@@ -197,7 +197,7 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
                 0,
                 0,
                 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
         }
         finally
         {
@@ -319,6 +319,7 @@ public sealed class DesktopCanvasForm : WebSurfaceForm
     private const uint SWP_NOZORDER = 0x0004;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_NOOWNERZORDER = 0x0200;
+    private const uint SWP_ASYNCWINDOWPOS = 0x4000;
     private const int SW_SHOWNOACTIVATE = 4;
 
     [StructLayout(LayoutKind.Sequential)]

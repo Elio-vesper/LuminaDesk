@@ -25,6 +25,16 @@ public abstract class WebSurfaceForm : Form
         return webReady && !isFocused && idleMs >= minIdleMs;
     }
 
+    /// <summary>
+    /// Keep the always-on desktop canvas decoded filmstrip thumbnails & GPU tiles hot in VRAM while
+    /// the session is active so Win+D / Show Desktop never triggers a JPEG re-decode stutter.
+    /// Only purge desktop canvas memory when the workstation is actually locked.
+    /// </summary>
+    public static bool ShouldReclaimDesktopCanvasMemory(bool sessionLocked, bool desktopOccluded)
+    {
+        return sessionLocked;
+    }
+
     protected void MarkSurfaceActive()
     {
         _lastActivityTick = Environment.TickCount64;
