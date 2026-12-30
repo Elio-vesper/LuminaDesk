@@ -297,4 +297,68 @@ public class BackdropAndHubTests
         Assert.Equal(240, WinEventHookService.ResolveWindowListDebounceMs(msSinceDesktopReveal: 900, baseDelayMs: 240));
         Assert.Equal(550, WinEventHookService.ResolveWindowListDebounceMs(msSinceDesktopReveal: 100, baseDelayMs: 550));
     }
+
+    [Fact]
+    public void FullscreenMonitorService_DetectsDesktopOcclusionEvenWhenSmallWindowIsFocusedAboveMaximizedApp()
+    {
+        var screen = new System.Drawing.Rectangle(0, 0, 1707, 1067);
+        // QQ (small 49% window) focused on top of maximized Antigravity -> desktop IS occluded!
+        var candidates = new[]
+        {
+            (Rect: new System.Drawing.Rectangle(400, 10, 858, 1038), IsZoomed: false),
+            (Rect: new System.Drawing.Rectangle(-7, -7, 1721, 1081), IsZoomed: true),
+        };
+        Assert.True(FullscreenMonitorService.IsScreenOccludedByAnyWindow(screen, candidates));
+
+        // Only a small half-screen QQ window on desktop -> desktop is NOT occluded
+        var smallOnly = new[]
+        {
+            (Rect: new System.Drawing.Rectangle(400, 10, 858, 1038), IsZoomed: false),
+        };
+        Assert.False(FullscreenMonitorService.IsScreenOccludedByAnyWindow(screen, smallOnly));
+
+        // Large non-maximized window covering >= 75% of screen -> desktop IS occluded
+        var largeWin = new[]
+        {
+            (Rect: new System.Drawing.Rectangle(40, 20, 1600, 960), IsZoomed: false),
+        };
+        Assert.True(FullscreenMonitorService.IsScreenOccludedByAnyWindow(screen, largeWin));
+    }
+
+    [Fact]
+    public void RunningAppsService_WakesTrayHiddenChatGptViaAumid_SkipsProgmanAttach_AndDetectsAppTargets()
+    {
+        Assert.Equal("aumid", RunningAppsService.ResolveTrayWakeStrategy("chatgpt.exe"));
+        Assert.True(RunningAppsService.ShouldSkipAttachThreadInput("Progman"));
+        Assert.True(RunningAppsService.ShouldSkipAttachThreadInput("WorkerW"));
+        Assert.False(RunningAppsService.ShouldSkipAttachThreadInput("Chrome_WidgetWin_1"));
+
+        Assert.True(RunningAppsService.IsAppLaunchTarget(@"C:\Users\Public\Desktop\微信.lnk"));
+        Assert.True(RunningAppsService.IsAppLaunchTarget(@"D:\Weixin\Weixin.exe"));
+        Assert.False(RunningAppsService.IsAppLaunchTarget(@"C:\Users\Demo\Desktop\Report.docx"));
+        Assert.False(RunningAppsService.IsAppLaunchTarget(@"C:\Users\Demo\Desktop\Folder"));
+    }
+
+    [Fact]
+    public void StateHub_BuildsDeterministicDockItemsSignatureForRedundantPushSkipping()
+    {
+        var listA = new[]
+        {
+            new DockItemDto("WeChat", @"D:\Weixin\Weixin.exe", "weixin.exe", "data:image/png;base64,AAA", true, true, 1234),
+            new DockItemDto("QQ", @"D:\QQ\QQ.exe", "qq.exe", "data:image/png;base64,BBB", true, false, null),
+        };
+        var listSame = new[]
+        {
+            new DockItemDto("WeChat", @"D:\Weixin\Weixin.exe", "weixin.exe", "data:image/png;base64,AAA", true, true, 1234),
+            new DockItemDto("QQ", @"D:\QQ\QQ.exe", "qq.exe", "data:image/png;base64,BBB", true, false, null),
+        };
+        var listChanged = new[]
+        {
+            new DockItemDto("WeChat", @"D:\Weixin\Weixin.exe", "weixin.exe", "data:image/png;base64,AAA", true, true, 1234),
+            new DockItemDto("QQ", @"D:\QQ\QQ.exe", "qq.exe", "data:image/png;base64,BBB", true, true, 5678),
+        };
+
+        Assert.Equal(StateHub.BuildDockItemsSignature(listA), StateHub.BuildDockItemsSignature(listSame));
+        Assert.NotEqual(StateHub.BuildDockItemsSignature(listA), StateHub.BuildDockItemsSignature(listChanged));
+    }
 }

@@ -42,3 +42,19 @@ test("bundleUi builds all 4 LuminaDesk v2 surfaces (index, desktop, dock, settin
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("240Hz GPU guard: index.css avoids infinite animations and desktop.css disables filmstrip love-ribbon backdrop-filter", () => {
+  const indexCss = fs.readFileSync(path.join(srcDir, "index.css"), "utf8");
+  assert.doesNotMatch(
+    indexCss,
+    /animation\s*:[^;]*\binfinite\b/i,
+    "Transparent TopMost Dynamic Island must not run infinite 240Hz CSS animations",
+  );
+
+  const desktopCss = fs.readFileSync(path.join(srcDir, "desktop.css"), "utf8");
+  assert.match(
+    desktopCss,
+    /\[data-film-active="true"\]\s+\.clock-love-ribbon[\s\S]*?backdrop-filter:\s*none/i,
+    "Love ribbon must disable backdrop-filter blur readbacks while filmstrip is active",
+  );
+});

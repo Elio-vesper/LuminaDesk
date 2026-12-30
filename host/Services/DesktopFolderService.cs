@@ -467,19 +467,11 @@ public sealed class DesktopFolderService
 
         if (!File.Exists(fullPath) && !Directory.Exists(fullPath)) return false;
 
-        try
+        return RunningAppsService.StartProcessOnSta(new ProcessStartInfo
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = fullPath,
-                UseShellExecute = true,
-            });
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+            FileName = fullPath,
+            UseShellExecute = true,
+        });
     }
 
     public DesktopCreateResult CreateDesktopItem(string? targetDir, string? kind, string? requestedName)

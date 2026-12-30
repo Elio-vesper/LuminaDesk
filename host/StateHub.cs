@@ -30,7 +30,7 @@ public sealed class StateHub : ApplicationContext
     private readonly ShellVisibilityService _shellVisibility;
 
     private readonly IslandForm _islandForm;
-    private readonly DesktopCanvasForm _desktopForm;
+    private readonly DesktopSurfaceHost _desktopHost;
     private readonly DockForm _dockForm;
     private readonly SettingsForm _settingsForm;
     private readonly TrayController _trayController;
@@ -44,12 +44,15 @@ public sealed class StateHub : ApplicationContext
     private CoreWebView2Environment? _webEnv;
     private string _uiDir = "";
     private bool _settingsInitialized;
-    private JsonObject _config;
+    private volatile JsonObject _config;
     private volatile HashSet<IntPtr> _ownHwndsSnapshot = new();
     private volatile RunningAppsSnapshot _latestRunning = new(Array.Empty<WindowAppDto>(), Array.Empty<TrayProcessDto>(), false);
     private volatile FullscreenState _latestFullscreen = new(false, false);
     private volatile Dictionary<string, IReadOnlyList<DesktopEntryDto>> _cachedDesktopPreviews = new();
-    private List<DockItemDto> _latestDockItems = new();
+    private volatile List<DockItemDto> _latestDockItems = new();
+    private string _lastDockItemsSig = "";
+    private bool _dockItemsDirty;
+    private int _dockRebuildScheduled;
     private long _dockLastHoverTick;
     private int _edgeTickCount;
     private bool _lastDesktopOccluded;
@@ -58,6 +61,22 @@ public sealed class StateHub : ApplicationContext
     private long _dragHoverDockStartTick;
     private bool _dragHoverDockTriggered;
     private bool _disposing;
+
+    public static string BuildDockItemsSignature(IReadOnlyList<DockItemDto> items)
+    {
+        if (items.Count == 0) return "";
+        var sb = new System.Text.StringBuilder(items.Count * 48);
+        foreach (var it in items)
+        {
+            sb.Append(it.ExeKey).Append('|')
+              .Append(it.TargetPath).Append('|')
+              .Append(it.Pinned ? '1' : '0')
+              .Append(it.Running ? '1' : '0').Append('|')
+              .Append(it.WindowId?.ToString() ?? "").Append('|')
+              .Append(it.IconDataUri?.Length ?? 0).Append(';');
+        }
+        return sb.ToString();
+    }
 
     public StateHub()
     {
@@ -85,15 +104,17 @@ public sealed class StateHub : ApplicationContext
         LogBoot("ctor.afterShell");
 
         _islandForm = new IslandForm();
-        _desktopForm = new DesktopCanvasForm();
+        _desktopHost = new DesktopSurfaceHost();
+        _desktopHost.StartThread();
         _dockForm = new DockForm();
         _settingsForm = new SettingsForm();
         LogBoot("ctor.afterForms");
 
         RegisterHandleTracking(_islandForm);
-        RegisterHandleTracking(_desktopForm);
+        _desktopHost.HandleChanged += RebuildOwnHwndsSnapshot;
         RegisterHandleTracking(_dockForm);
         RegisterHandleTracking(_settingsForm);
+        RebuildOwnHwndsSnapshot();
 
         Func<HashSet<IntPtr>> ownHwnds = () => _ownHwndsSnapshot;
 
@@ -164,7 +185,9 @@ public sealed class StateHub : ApplicationContext
     private void RebuildOwnHwndsSnapshot()
     {
         var next = new HashSet<IntPtr>();
-        foreach (var f in new Form[] { _islandForm, _desktopForm, _dockForm, _settingsForm })
+        var deskHwnd = _desktopHost.Handle;
+        if (deskHwnd != IntPtr.Zero) next.Add(deskHwnd);
+        foreach (var f in new Form[] { _islandForm, _dockForm, _settingsForm })
         {
             if (!f.IsDisposed && f.IsHandleCreated) next.Add(f.Handle);
         }
@@ -193,15 +216,14 @@ public sealed class StateHub : ApplicationContext
             _latestRunning = snap;
             _islandForm.PostEvent("runningApps.changed", snap);
             if (_settingsInitialized) _settingsForm.PostEvent("runningApps.changed", snap);
-            // Marshal Dock rebuild onto the STA UI thread so _config and COM IconExtractor never race on MTA timer threads.
-            RunOnUi(RebuildAndPushDockItems);
+            ScheduleDockItemsRebuild();
         };
 
         _fullscreenService.Changed += fs =>
         {
             _latestFullscreen = fs;
             _islandForm.PostEvent("fullscreen.changed", fs);
-            _desktopForm.PostEvent("fullscreen.changed", fs);
+            _desktopHost.PostEvent("fullscreen.changed", fs);
             if (fs.IsFullscreen)
             {
                 // Only hide Dock during fullscreen — NEVER touch DesktopCanvasForm Z-order or shell handles while gaming!
@@ -236,16 +258,15 @@ public sealed class StateHub : ApplicationContext
 
         _winEventHook.DesktopRevealedImmediately += () =>
         {
-            // Zero-delay Win+D / Show Desktop response: when DesktopCanvasForm is natively
-            // embedded in Progman/WorkerW, Windows moves them together atomically (zero Z-order
-            // fighting). Only re-verify attachment if detached, hide taskbar async, and unpause.
+            // Zero-delay Win+D / Show Desktop response: DesktopCanvasForm runs on its own
+            // isolated Progman-attached UI thread, so only verify attachment if detached,
+            // suppress native taskbar flash asynchronously, and resume desktop visibility.
+            _desktopHost.HandleDesktopRevealed(
+                GetModuleBool("desktopCanvas", true),
+                GetModuleBool("hideNativeDesktopIcons", true));
             RunOnUi(() =>
             {
                 if (_disposing) return;
-                if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible && !_desktopForm.IsAttachedToDesktopShell)
-                {
-                    _desktopForm.AttachOrSyncDesktopShell(GetModuleBool("hideNativeDesktopIcons", true));
-                }
                 _shellVisibility.EnforceTaskbarHiddenIfNeeded();
                 UpdateDesktopOcclusionIfChanged();
             });
@@ -277,7 +298,7 @@ public sealed class StateHub : ApplicationContext
             _winEventHook.SetSessionInteractive(false);
             _fullscreenService.SetSessionInteractive(false);
             _runningAppsService.SetSessionInteractive(false);
-            _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = false });
+            _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = false });
             RunOnUi(() => _ = ReclaimIdleSurfaceMemoryAsync(force: true));
         }
         else if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
@@ -289,7 +310,7 @@ public sealed class StateHub : ApplicationContext
             {
                 bool occluded = _fullscreenService.IsDesktopOccluded();
                 _lastDesktopOccluded = occluded;
-                _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
+                _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
                 ApplyModuleVisibility();
             });
         }
@@ -302,7 +323,7 @@ public sealed class StateHub : ApplicationContext
         if (occluded != _lastDesktopOccluded)
         {
             _lastDesktopOccluded = occluded;
-            _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
+            _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
         }
     }
 
@@ -324,7 +345,7 @@ public sealed class StateHub : ApplicationContext
             // only purge desktop memory when session is locked (force == true).
             if (WebSurfaceForm.ShouldReclaimDesktopCanvasMemory(sessionLocked: force, desktopOccluded: _lastDesktopOccluded))
             {
-                await _desktopForm.ReclaimIdleMemoryAsync(force: true, minIdleMs: 0);
+                await _desktopHost.ReclaimIdleMemoryAsync(force: true, minIdleMs: 0);
             }
         }
         catch { }
@@ -345,8 +366,9 @@ public sealed class StateHub : ApplicationContext
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "LuminaDesk",
                 "WebView2Data");
+            var browserArgs = DesktopShellAttachment.BuildWebView2BrowserArguments();
             CoreWebView2Environment? env = null;
-            var envOptions = new CoreWebView2EnvironmentOptions(DesktopShellAttachment.BuildWebView2BrowserArguments());
+            var envOptions = new CoreWebView2EnvironmentOptions(browserArgs);
             Exception? lastBootEx = null;
             int[] retryDelaysMs = { 500, 1000, 2000, 3000, 4000 };
             for (int attempt = 0; attempt <= retryDelaysMs.Length; attempt++)
@@ -371,15 +393,17 @@ public sealed class StateHub : ApplicationContext
             _webEnv = env;
             _uiDir = uiDir;
 
-            // Phase 1: Show and initialize primary visible surfaces FIRST (Desktop + Dynamic Island).
-            // Settings stays lazy-initialized on demand; Dock initializes immediately afterward.
-            ApplyDesktopBackdropOpacity();
-            _desktopForm.Show();
-            _desktopForm.SendToDesktopBottom();
+            // Phase 1: Initialize Desktop on its OWN isolated STA UI thread (Progman-attached)
+            // in parallel with Dynamic Island on the main UI thread (100% decoupled from Explorer).
+            var (deskOpaque, deskBg) = ComputeDesktopBackdropState();
+            bool desktopOn = GetModuleBool("desktopCanvas", true);
+            bool hideIcons = GetModuleBool("hideNativeDesktopIcons", true);
             _islandForm.Show();
 
             await Task.WhenAll(
-                _desktopForm.InitializeSurfaceAsync(env, uiDir, "desktop.html", HandleRpcAsync),
+                _desktopHost.InitializeAsync(
+                    userDataDir, browserArgs, uiDir, HandleRpcAsync,
+                    deskOpaque, deskBg, desktopOn, hideIcons, LogBoot),
                 _islandForm.InitializeSurfaceAsync(env, uiDir, "index.html", HandleRpcAsync));
             LogBoot("primary.surfaces.ready");
 
@@ -422,7 +446,7 @@ public sealed class StateHub : ApplicationContext
                 var snap = _runningAppsService.CaptureSnapshot();
                 _latestRunning = snap;
                 _islandForm.PostEvent("runningApps.changed", snap);
-                RunOnUi(() => RebuildAndPushDockItems());
+                ScheduleDockItemsRebuild();
             });
 
             // Defer heavy Start Menu / shell icon rescan so startup never stutters.
@@ -470,7 +494,13 @@ public sealed class StateHub : ApplicationContext
                 });
                 await Task.Delay(2500);
                 if (_disposing) return;
-                RunOnUi(() => _desktopFolderService.RefreshSavedAppIcons(_config));
+                // Refresh saved app icons off the UI thread on a cloned config so UI threads stay 100% responsive.
+                var iconClone = (JsonObject)_config.DeepClone();
+                _desktopFolderService.RefreshSavedAppIcons(iconClone);
+                RunOnUi(() =>
+                {
+                    if (!_disposing) _config = iconClone;
+                });
             });
         }
         catch
@@ -487,7 +517,7 @@ public sealed class StateHub : ApplicationContext
             if (_disposing) return;
             _cachedDesktopPreviews = fresh;
             SavePreviewsCache(fresh);
-            _desktopForm.PostEvent("desktop.previewsReady", fresh);
+            _desktopHost.PostEvent("desktop.previewsReady", fresh);
         }
         catch { }
     }
@@ -569,18 +599,21 @@ public sealed class StateHub : ApplicationContext
 
             case "settings.init":
             {
-                _latestRunning = _runningAppsService.CaptureSnapshot();
-                return new
+                return await Task.Run(() =>
                 {
-                    osLocale = _osLocale,
-                    config = _config,
-                    discoveredNotificationApps = _notificationWatcher.DiscoverApps(),
-                    runningApps = _latestRunning,
-                    installedFonts = FilmstripService.ListInstalledFontFamilies(),
-                    filmstripBaseUrl = $"https://{FilmstripService.VirtualHostName}/",
-                    startupEnabled = StartupManager.IsEnabled(),
-                    transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
-                };
+                    _latestRunning = _runningAppsService.CaptureSnapshot();
+                    return (object)new
+                    {
+                        osLocale = _osLocale,
+                        config = _config,
+                        discoveredNotificationApps = _notificationWatcher.DiscoverApps(),
+                        runningApps = _latestRunning,
+                        installedFonts = FilmstripService.ListInstalledFontFamilies(),
+                        filmstripBaseUrl = $"https://{FilmstripService.VirtualHostName}/",
+                        startupEnabled = StartupManager.IsEnabled(),
+                        transparencyEnabled = BackdropController.IsWindowsTransparencyEnabled(),
+                    };
+                });
             }
 
             case "desktop.init":
@@ -602,7 +635,7 @@ public sealed class StateHub : ApplicationContext
 
             case "dock.init":
             {
-                RebuildAndPushDockItems();
+                await RebuildAndPushDockItemsAsync(forcePush: true);
                 return new
                 {
                     osLocale = _osLocale,
@@ -634,7 +667,8 @@ public sealed class StateHub : ApplicationContext
             {
                 if (payload["config"] is JsonObject nextCfg)
                 {
-                    SaveAndBroadcastConfig(nextCfg, sender);
+                    var cloned = (JsonObject)nextCfg.DeepClone();
+                    RunOnUi(() => SaveAndBroadcastConfig(cloned, sender));
                 }
                 return true;
             }
@@ -712,21 +746,24 @@ public sealed class StateHub : ApplicationContext
 
             case "apps.refresh":
             {
-                _latestRunning = _runningAppsService.CaptureSnapshot();
-                RebuildAndPushDockItems();
-                return _latestRunning;
+                return await Task.Run(() =>
+                {
+                    _latestRunning = _runningAppsService.CaptureSnapshot();
+                    ScheduleDockItemsRebuild();
+                    return _latestRunning;
+                });
             }
 
             case "notifications.discover":
             {
-                return _notificationWatcher.DiscoverApps();
+                return await Task.Run(() => _notificationWatcher.DiscoverApps());
             }
 
             case "desktop.listFolder":
             {
                 var path = payload["path"]?.GetValue<string>();
                 var limit = payload["limit"]?.GetValue<int>() ?? 120;
-                return _desktopFolderService.ListFolder(path, limit);
+                return await Task.Run(() => _desktopFolderService.ListFolder(path, limit));
             }
 
             case "desktop.listSmartCollection":
@@ -739,32 +776,40 @@ public sealed class StateHub : ApplicationContext
             case "desktop.setInputFocus":
             {
                 bool active = ReadBool(payload, "active", false);
-                RunOnUi(() => _desktopForm.SetInputFocusMode(active));
+                _desktopHost.SetInputFocusMode(active);
                 return true;
             }
 
             case "desktop.openPath":
             {
-                return _desktopFolderService.OpenPath(payload["path"]?.GetValue<string>());
+                var path = payload["path"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(path)) return false;
+                // Strictly run off ALL UI threads; for .exe/.lnk app clicks from Desktop, switch to an
+                // already-running window in <15ms instead of spawning a redundant ShellExecuteEx process!
+                return await Task.Run(() =>
+                {
+                    if (RunningAppsService.IsAppLaunchTarget(path))
+                    {
+                        return _runningAppsService.ActivateApp(null, path, null, allowLaunchNew: true);
+                    }
+                    return _desktopFolderService.OpenPath(path);
+                });
             }
 
             case "desktop.startFileDrag":
             {
                 var path = payload["path"]?.GetValue<string>();
                 if (string.IsNullOrWhiteSpace(path)) return false;
-                // BeginInvoke keeps WebView2's RPC message loop unblocked while Windows OLE DoDragDrop runs!
-                RunOnUi(() =>
+                // Run OLE DoDragDrop on Desktop's isolated STA thread without blocking WebView2 RPC.
+                _desktopHost.StartNativeFileDrag(path, dragging =>
                 {
-                    _desktopForm.StartNativeFileDrag(path, dragging =>
+                    _isNativeFileDragging = dragging;
+                    if (!dragging)
                     {
-                        _isNativeFileDragging = dragging;
-                        if (!dragging)
-                        {
-                            _dragHoverDockKey = null;
-                            _dragHoverDockTriggered = false;
-                            _desktopForm.PostEvent("desktop.fileDragEnded", new { });
-                        }
-                    });
+                        _dragHoverDockKey = null;
+                        _dragHoverDockTriggered = false;
+                        _desktopHost.PostEvent("desktop.fileDragEnded", new { });
+                    }
                 });
                 return true;
             }
@@ -773,29 +818,19 @@ public sealed class StateHub : ApplicationContext
             {
                 var path = payload["path"]?.GetValue<string>();
                 if (string.IsNullOrWhiteSpace(path)) return false;
-                bool ok = false;
-                RunOnUiSync(() => ok = _desktopForm.CopyFileToClipboard(path));
-                return ok;
+                return await _desktopHost.CopyFileToClipboardAsync(path);
             }
 
             case "desktop.revealInExplorer":
             {
                 var path = payload["path"]?.GetValue<string>();
                 if (string.IsNullOrWhiteSpace(path) || (!File.Exists(path) && !Directory.Exists(path))) return false;
-                try
+                return await Task.Run(() => RunningAppsService.StartProcessOnSta(new System.Diagnostics.ProcessStartInfo
                 {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "explorer.exe",
-                        Arguments = $"/select,\"{path.Replace("\"", "")}\"",
-                        UseShellExecute = true,
-                    });
-                    return true;
-                }
-                catch
-                {
-                    return false;
-                }
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{path.Replace("\"", "")}\"",
+                    UseShellExecute = true,
+                }));
             }
 
             case "desktop.createItem":
@@ -804,12 +839,15 @@ public sealed class StateHub : ApplicationContext
                 var kind = payload["kind"]?.GetValue<string>() ?? "folder";
                 var name = payload["name"]?.GetValue<string>();
                 bool openAfter = ReadBool(payload, "openAfter", false);
-                var result = _desktopFolderService.CreateDesktopItem(targetDir, kind, name);
-                if (result.Success && openAfter && !string.IsNullOrEmpty(result.FullPath))
+                return await Task.Run(() =>
                 {
-                    _desktopFolderService.OpenPath(result.FullPath);
-                }
-                return result;
+                    var result = _desktopFolderService.CreateDesktopItem(targetDir, kind, name);
+                    if (result.Success && openAfter && !string.IsNullOrEmpty(result.FullPath))
+                    {
+                        _desktopFolderService.OpenPath(result.FullPath);
+                    }
+                    return result;
+                });
             }
 
             case "desktop.discoverApps":
@@ -1094,7 +1132,8 @@ public sealed class StateHub : ApplicationContext
     {
         // Section-preserving merge so concurrent Desktop vs Island saves never clobber sibling sections
         var merged = (JsonObject)_config.DeepClone();
-        if (origin == _desktopForm && nextCfg["desktop"] is JsonNode deskNode)
+        bool fromDesktop = _desktopHost.IsOwnSender(origin);
+        if (fromDesktop && nextCfg["desktop"] is JsonNode deskNode)
         {
             merged["desktop"] = deskNode.DeepClone();
         }
@@ -1116,7 +1155,8 @@ public sealed class StateHub : ApplicationContext
         }
 
         _config = merged;
-        _configStore.SaveAtomic(_config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        var jsonToSave = _config.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        _ = Task.Run(() => _configStore.SaveAtomic(jsonToSave));
 
         var langPref = _config["ui"]?["language"]?.GetValue<string>() ?? "auto";
         var resolved = Localization.ResolveLocale(langPref, _osLocale);
@@ -1131,10 +1171,10 @@ public sealed class StateHub : ApplicationContext
             ApplyModuleVisibility();
         });
 
-        RebuildAndPushDockItems();
+        ScheduleDockItemsRebuild();
 
         if (origin != _islandForm) _islandForm.PostEvent("config.changed", _config);
-        if (origin != _desktopForm) _desktopForm.PostEvent("config.changed", _config);
+        if (!fromDesktop) _desktopHost.PostEvent("config.changed", _config);
         if (origin != _dockForm) _dockForm.PostEvent("config.changed", _config);
         if (origin != _settingsForm && _settingsInitialized) _settingsForm.PostEvent("config.changed", _config);
     }
@@ -1212,11 +1252,43 @@ public sealed class StateHub : ApplicationContext
         SaveAndBroadcastConfig(clone, null);
     }
 
-    private void RebuildAndPushDockItems()
+    private void ScheduleDockItemsRebuild()
     {
+        if (_disposing) return;
+        if (Interlocked.Exchange(ref _dockRebuildScheduled, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await RebuildAndPushDockItemsAsync(forcePush: false);
+            }
+            finally
+            {
+                Volatile.Write(ref _dockRebuildScheduled, 0);
+            }
+        });
+    }
+
+    private Task RebuildAndPushDockItemsAsync(bool forcePush)
+    {
+        // Build dock item list completely off UI threads so shortcut/icon lookups never block clicks.
+        var cfgSnapshot = _config;
+        var runningSnapshot = _latestRunning;
+        var pinnedDefs = new List<(string Name, string Path, string SavedIcon)>();
+        if (cfgSnapshot["dock"]?["pinnedApps"] is JsonArray arr)
+        {
+            foreach (var node in arr)
+            {
+                var path = node?["targetPath"]?.GetValue<string>() ?? "";
+                var name = node?["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path);
+                var icon = node?["iconDataUri"]?.GetValue<string>() ?? "";
+                if (!string.IsNullOrWhiteSpace(path)) pinnedDefs.Add((name, path, icon));
+            }
+        }
+
         var items = new List<DockItemDto>();
         var runningByExe = new Dictionary<string, WindowAppDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var w in _latestRunning.Windows)
+        foreach (var w in runningSnapshot.Windows)
         {
             var k = ProcessFilter.NormalizeExeKey(w.ExePath);
             if (!string.IsNullOrEmpty(k) && !runningByExe.ContainsKey(k))
@@ -1225,7 +1297,7 @@ public sealed class StateHub : ApplicationContext
             }
         }
         var trayByExe = new Dictionary<string, TrayProcessDto>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in _latestRunning.TrayProcesses)
+        foreach (var t in runningSnapshot.TrayProcesses)
         {
             var k = ProcessFilter.NormalizeExeKey(t.ExePath);
             if (!string.IsNullOrEmpty(k) && !trayByExe.ContainsKey(k))
@@ -1235,36 +1307,31 @@ public sealed class StateHub : ApplicationContext
         }
 
         var pinnedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (_config["dock"]?["pinnedApps"] is JsonArray arr)
+        foreach (var (name, path, savedIcon) in pinnedDefs)
         {
-            foreach (var node in arr)
+            var resolvedForKey = path;
+            if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
             {
-                var path = node?["targetPath"]?.GetValue<string>() ?? "";
-                var name = node?["name"]?.GetValue<string>() ?? Path.GetFileNameWithoutExtension(path);
-                if (string.IsNullOrWhiteSpace(path)) continue;
-                var resolvedForKey = path;
-                if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
-                {
-                    var sc = IconExtractor.ResolveShortcutInfo(path);
-                    if (!string.IsNullOrWhiteSpace(sc.TargetPath)) resolvedForKey = sc.TargetPath;
-                }
-                var key = ProcessFilter.NormalizeExeKey(resolvedForKey);
-                if (!pinnedKeys.Add(key)) continue;
-
-                runningByExe.TryGetValue(key, out var runWin);
-                trayByExe.TryGetValue(key, out var trayProc);
-                var icon = node?["iconDataUri"]?.GetValue<string>();
-                if (string.IsNullOrEmpty(icon)) icon = runWin?.IconDataUri ?? trayProc?.IconDataUri ?? IconExtractor.ExtractDataUri(path);
-
-                items.Add(new DockItemDto(
-                    Name: name,
-                    TargetPath: path,
-                    ExeKey: key,
-                    IconDataUri: icon ?? "",
-                    Pinned: true,
-                    Running: runWin is not null || trayProc is not null,
-                    WindowId: runWin?.WindowId));
+                var sc = IconExtractor.ResolveShortcutInfo(path);
+                if (!string.IsNullOrWhiteSpace(sc.TargetPath)) resolvedForKey = sc.TargetPath;
             }
+            var key = ProcessFilter.NormalizeExeKey(resolvedForKey);
+            if (!pinnedKeys.Add(key)) continue;
+
+            runningByExe.TryGetValue(key, out var runWin);
+            trayByExe.TryGetValue(key, out var trayProc);
+            var icon = !string.IsNullOrEmpty(savedIcon)
+                ? savedIcon
+                : runWin?.IconDataUri ?? trayProc?.IconDataUri ?? IconExtractor.ExtractDataUri(path);
+
+            items.Add(new DockItemDto(
+                Name: name,
+                TargetPath: path,
+                ExeKey: key,
+                IconDataUri: icon ?? "",
+                Pinned: true,
+                Running: runWin is not null || trayProc is not null,
+                WindowId: runWin?.WindowId));
         }
 
         foreach (var kv in runningByExe)
@@ -1281,12 +1348,37 @@ public sealed class StateHub : ApplicationContext
             if (items.Count >= 18) break;
         }
 
+        var sig = BuildDockItemsSignature(items);
         _latestDockItems = items;
-        _dockForm.PostEvent("dock.itemsChanged", items);
+        if (!forcePush && sig == _lastDockItemsSig)
+        {
+            return Task.CompletedTask;
+        }
+        _lastDockItemsSig = sig;
+
         RunOnUi(() =>
         {
-            if (_dockForm.Visible) _dockForm.SyncGeometry(items.Count);
+            if (_disposing) return;
+            if (_dockForm.Visible || forcePush)
+            {
+                _dockItemsDirty = false;
+                _dockForm.PostEvent("dock.itemsChanged", items);
+                if (_dockForm.Visible) _dockForm.SyncGeometry(items.Count);
+            }
+            else
+            {
+                // Defer JSON serialization & DOM rebuild until user actually reveals the hidden Dock!
+                _dockItemsDirty = true;
+            }
         });
+        return Task.CompletedTask;
+    }
+
+    private void FlushDockItemsIfDirty()
+    {
+        if (!_dockItemsDirty || _disposing) return;
+        _dockItemsDirty = false;
+        _dockForm.PostEvent("dock.itemsChanged", _latestDockItems);
     }
 
     private Dictionary<string, IReadOnlyList<DesktopEntryDto>> BuildDesktopFolderPreviews()
@@ -1334,17 +1426,13 @@ public sealed class StateHub : ApplicationContext
         return _config["modules"]?[key]?.GetValue<bool>() ?? fallback;
     }
 
-    private void ApplyDesktopBackdropOpacity()
+    private (bool Opaque, Color? SolidBg) ComputeDesktopBackdropState()
     {
         var fs = _config["desktop"]?["filmstrip"];
         bool enabled = fs?["enabled"]?.GetValue<bool>() ?? false;
         bool hasPhotos = fs?["photos"] is JsonArray ph && ph.Count > 0;
         bool opaque = enabled && hasPhotos;
-        if (!opaque)
-        {
-            _desktopForm.SetOpaqueBackdrop(false);
-            return;
-        }
+        if (!opaque) return (false, null);
 
         string atmo = fs?["atmosphere"]?.GetValue<string>() ?? "default";
         Color bg = atmo switch
@@ -1355,26 +1443,17 @@ public sealed class StateHub : ApplicationContext
             "matcha-sunbeam" => Color.FromArgb(255, 110, 231, 183),
             _ => Color.FromArgb(255, 12, 16, 28),
         };
-        _desktopForm.SetOpaqueBackdrop(true, bg);
+        return (true, bg);
     }
 
     private void ApplyModuleVisibility()
     {
         if (_disposing) return;
 
-        ApplyDesktopBackdropOpacity();
+        var (opaque, bg) = ComputeDesktopBackdropState();
         bool desktopOn = GetModuleBool("desktopCanvas", true);
         bool hideIcons = GetModuleBool("hideNativeDesktopIcons", true);
-        if (desktopOn)
-        {
-            if (!_desktopForm.Visible) _desktopForm.Show();
-            _desktopForm.AttachOrSyncDesktopShell(hideIcons);
-        }
-        else if (_desktopForm.Visible || _desktopForm.IsAttachedToDesktopShell)
-        {
-            _desktopForm.DetachFromDesktopShell();
-            if (_desktopForm.Visible) _desktopForm.Hide();
-        }
+        _desktopHost.ApplyVisibilityAndBackdrop(desktopOn, hideIcons, opaque, bg);
 
         _shellVisibility.SetNativeDesktopIconsHidden(hideIcons);
         _shellVisibility.SetNativeTaskbarHidden(GetModuleBool("hideNativeTaskbar", true));
@@ -1387,6 +1466,7 @@ public sealed class StateHub : ApplicationContext
         }
         else if (!autoDock)
         {
+            FlushDockItemsIfDirty();
             _dockForm.SetDockVisible(true, _latestDockItems.Count);
             _islandForm.EnsureAboveTopBar();
         }
@@ -1399,9 +1479,9 @@ public sealed class StateHub : ApplicationContext
         _edgeTickCount++;
         if (_edgeTickCount % 4 == 0)
         {
-            if (GetModuleBool("desktopCanvas", true) && _desktopForm.Visible)
+            if (GetModuleBool("desktopCanvas", true) && _desktopHost.Visible)
             {
-                _desktopForm.EnsureDesktopShellAttachment(GetModuleBool("hideNativeDesktopIcons", true));
+                _desktopHost.EnsureAttached(GetModuleBool("hideNativeDesktopIcons", true));
             }
             _shellVisibility.EnforceTaskbarHiddenIfNeeded();
             _shellVisibility.EnforceDesktopIconsHiddenIfNeeded();
@@ -1431,6 +1511,7 @@ public sealed class StateHub : ApplicationContext
                 if (pt.Y >= b.Bottom - triggerZone || (_dockForm.Visible && pt.Y >= b.Bottom - keepZone))
                 {
                     _dockLastHoverTick = now;
+                    FlushDockItemsIfDirty();
                     _dockForm.SetDockVisible(true, _latestDockItems.Count);
                 }
                 else if (_dockForm.Visible && now - _dockLastHoverTick > 450)
@@ -1504,9 +1585,9 @@ public sealed class StateHub : ApplicationContext
     {
         var mon = GetPrimaryMonitorDto();
         _islandForm.PostEvent("monitors.changed", mon);
+        _desktopHost.SyncToPrimaryMonitor();
         RunOnUi(() =>
         {
-            _desktopForm.SyncToPrimaryMonitor();
             if (_dockForm.Visible) _dockForm.SyncGeometry(_latestDockItems.Count);
         });
     }
@@ -1583,7 +1664,7 @@ public sealed class StateHub : ApplicationContext
 
         try { _settingsForm.AllowRealClose(); _settingsForm.Close(); } catch { }
         try { _dockForm.Close(); } catch { }
-        try { _desktopForm.DetachFromDesktopShell(); _desktopForm.Close(); } catch { }
+        try { _desktopHost.Dispose(); } catch { }
         try { _islandForm.Close(); } catch { }
 
         ExitThread();

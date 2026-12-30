@@ -1028,6 +1028,7 @@ export async function bootDesktopCanvas() {
         } else if (msg.event === "desktop.visibilityChanged" && msg.payload) {
           state.isDesktopOccluded = msg.payload.visible === false;
           syncFilmstripLayer();
+          if (!state.isDesktopOccluded) updateLiveClockAndLove();
         } else if (msg.event === "desktop.fileDragEnded") {
           const bd = document.getElementById("folder-backdrop");
           if (bd) delete bd.dataset.dragging;
@@ -1108,15 +1109,37 @@ export async function bootDesktopCanvas() {
       state.openEntries = Array.isArray(list) ? list : [];
       state.folderPreviews[folder.id] = state.openEntries;
     } else if (folder.kind === "all-apps") {
-      const apps = await sendHost("desktop.discoverApps", {});
-      state.installedApps = Array.isArray(apps) ? apps : [];
-      state.openEntries = state.installedApps.map((a) => ({
-        name: a.name,
-        fullPath: a.targetPath,
-        isDirectory: false,
-        iconDataUri: a.iconDataUri || "",
-      }));
-      state.folderPreviews[folder.id] = state.openEntries;
+      // Render instantly from cached previews when already available; refresh asynchronously in background!
+      const cached = state.folderPreviews[folder.id];
+      if (Array.isArray(cached) && cached.length > 0) {
+        state.openEntries = cached;
+        sendHost("desktop.discoverApps", {}).then((apps) => {
+          if (!Array.isArray(apps)) return;
+          state.installedApps = apps;
+          const mapped = apps.map((a) => ({
+            name: a.name,
+            fullPath: a.targetPath,
+            isDirectory: false,
+            iconDataUri: a.iconDataUri || "",
+          }));
+          state.folderPreviews[folder.id] = mapped;
+          if (state.openFolderId === folder.id && !state.appPickerOpen) {
+            state.openEntries = mapped;
+            const gridEl = document.getElementById("modal-items-grid");
+            if (gridEl) gridEl.innerHTML = buildFolderEntriesHtml(folder, getLocale());
+          }
+        });
+      } else {
+        const apps = await sendHost("desktop.discoverApps", {});
+        state.installedApps = Array.isArray(apps) ? apps : [];
+        state.openEntries = state.installedApps.map((a) => ({
+          name: a.name,
+          fullPath: a.targetPath,
+          isDirectory: false,
+          iconDataUri: a.iconDataUri || "",
+        }));
+        state.folderPreviews[folder.id] = state.openEntries;
+      }
     }
   }
 
@@ -1527,7 +1550,15 @@ export async function bootDesktopCanvas() {
       const target = parent && parent.length >= folder.path.length ? parent : folder.path;
       await openDirectoryPath(target);
     } else if (act === "open-entry") {
-      sendHost("desktop.openPath", { path: actEl.dataset.path });
+      const targetPath = actEl.dataset.path;
+      const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
+      if (folder && (folder.kind === "all-apps" || folder.kind === "fav-apps" || folder.kind === "apps")) {
+        state.openFolderId = null;
+        state.appPickerOpen = false;
+        syncModalFocus();
+        render();
+      }
+      if (targetPath) sendHost("desktop.openPath", { path: targetPath });
     } else if (act === "open-in-explorer") {
       const folder = (state.config?.desktop?.folders || []).find((x) => x.id === state.openFolderId);
       const target = state.currentSubPath || folder?.path;
@@ -1646,7 +1677,7 @@ export async function bootDesktopCanvas() {
     if (!state.openFolderId && !state.eventModalOpen) render();
   });
 
-  setInterval(() => {
+  function updateLiveClockAndLove() {
     const hhEl = document.getElementById("clock-hh-val");
     const mmEl = document.getElementById("clock-mm-val");
     const dEl = document.getElementById("clock-date-val");
@@ -1668,6 +1699,11 @@ export async function bootDesktopCanvas() {
         }
       }
     }
+  }
+
+  setInterval(() => {
+    if (state.isDesktopOccluded) return;
+    updateLiveClockAndLove();
   }, 1000);
 
   const init = await sendHost("desktop.init", {});

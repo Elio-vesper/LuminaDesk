@@ -39,7 +39,7 @@ public sealed class RunningAppsService : IDisposable
     private static readonly HashSet<string> SingleInstanceTrayWakeExes = new(StringComparer.OrdinalIgnoreCase)
     {
         "weixin.exe", "wechat.exe", "qq.exe", "qqex.exe", "cloudmusic.exe",
-        "steam.exe", "discord.exe", "telegram.exe", "feishu.exe", "lark.exe",
+        "steam.exe", "chatgpt.exe", "discord.exe", "telegram.exe", "feishu.exe", "lark.exe",
         "dingtalk.exe", "qqmusic.exe", "spotify.exe", "wegame.exe",
         "epicgameslauncher.exe", "battle.net.exe", "fengwo.exe", "leigod_launcher.exe",
     };
@@ -57,9 +57,11 @@ public sealed class RunningAppsService : IDisposable
     private readonly Func<HashSet<IntPtr>> _ownHwndsProvider;
     private readonly System.Threading.Timer _pollTimer;
     private readonly ConcurrentDictionary<int, string> _pidPathCache = new();
+    private static readonly ConcurrentDictionary<string, string> FriendlyNameCache = new(StringComparer.OrdinalIgnoreCase);
     private string _lastSig = "";
     private int _sessionInteractive = 1;
     private int _pollInFlight;
+    private int _refreshScheduled;
     private bool _disposed;
 
     // Single persistent STA worker queue for ShellExecuteEx and COM .lnk resolution
@@ -198,12 +200,11 @@ public sealed class RunningAppsService : IDisposable
         bool phoneLinkActive = false;
         int currentSessionId = Process.GetCurrentProcess().SessionId;
 
-        foreach (var proc in Process.GetProcesses())
+        foreach (var pid in EnumerateSessionProcessIds(currentSessionId))
         {
             try
             {
-                if (proc.SessionId != currentSessionId) continue;
-                var exePath = GetCachedProcessPath(proc.Id);
+                var exePath = GetCachedProcessPath(pid);
                 if (string.IsNullOrWhiteSpace(exePath)) continue;
 
                 var exeKey = ProcessFilter.NormalizeExeKey(exePath);
@@ -228,20 +229,44 @@ public sealed class RunningAppsService : IDisposable
                 trayProcesses.Add(new TrayProcessDto(
                     ExePath: exePath,
                     DisplayName: friendly,
-                    ProcessId: proc.Id,
+                    ProcessId: pid,
                     IconDataUri: IconExtractor.ExtractDataUri(exePath)));
             }
             catch
             {
                 // Skip inaccessible processes.
             }
-            finally
-            {
-                proc.Dispose();
-            }
         }
 
         return new RunningAppsSnapshot(windows, trayProcesses, phoneLinkActive);
+    }
+
+    private static List<int> EnumerateSessionProcessIds(int targetSessionId)
+    {
+        var result = new List<int>(256);
+        IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == IntPtr.Zero || snap == INVALID_HANDLE_VALUE) return result;
+        try
+        {
+            var entry = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
+            if (Process32FirstW(snap, ref entry))
+            {
+                do
+                {
+                    int pid = (int)entry.th32ProcessID;
+                    if (pid > 4 && ProcessIdToSessionId((uint)pid, out uint sid) && sid == (uint)targetSessionId)
+                    {
+                        result.Add(pid);
+                    }
+                }
+                while (Process32NextW(snap, ref entry));
+            }
+        }
+        finally
+        {
+            CloseHandle(snap);
+        }
+        return result;
     }
 
     private string GetCachedProcessPath(int pid)
@@ -312,12 +337,19 @@ public sealed class RunningAppsService : IDisposable
     public void RequestImmediateRefresh()
     {
         if (_disposed) return;
+        // Coalesce into a single delayed refresh instead of double-sweeping during app launch.
+        if (Interlocked.Exchange(ref _refreshScheduled, 1) != 0) return;
         _ = Task.Run(async () =>
         {
-            await Task.Delay(280);
-            PollAndEmit();
-            await Task.Delay(650);
-            PollAndEmit();
+            try
+            {
+                await Task.Delay(380);
+                PollAndEmit();
+            }
+            finally
+            {
+                Volatile.Write(ref _refreshScheduled, 0);
+            }
         });
     }
 
@@ -580,9 +612,24 @@ public sealed class RunningAppsService : IDisposable
     {
         var key = (exeKey ?? "").Trim().ToLowerInvariant();
         if (key == "steam.exe") return "protocol:steam://open/main";
+        if (key == "chatgpt.exe") return "aumid";
         if (SafeSingleInstanceRelaunchExes.Contains(key)) return "relaunch-single-instance";
         if (SysCommandRestoreExes.Contains(key)) return "syscommand-restore";
         return "switch-window";
+    }
+
+    public static bool ShouldSkipAttachThreadInput(string? fgClassName)
+    {
+        return string.Equals(fgClassName, "Progman", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(fgClassName, "WorkerW", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsAppLaunchTarget(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        var clean = path.Trim();
+        return clean.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+               clean.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
     }
 
     public static string TryDeriveWindowsAppsAumid(string? exePath)
@@ -594,7 +641,7 @@ public sealed class RunningAppsService : IDisposable
         return IsSafeAppUmid(family) ? family : "";
     }
 
-    private static bool StartProcessOnSta(ProcessStartInfo psi)
+    public static bool StartProcessOnSta(ProcessStartInfo psi)
     {
         _ = StaShellWorker;
         bool ok = false;
@@ -725,6 +772,28 @@ public sealed class RunningAppsService : IDisposable
                     RequestImmediateRefresh();
                     return ok;
                 }
+                if (strat == "aumid")
+                {
+                    string aumid = IsSafeAppUmid(appUmid) ? appUmid!.Trim() : TryDeriveWindowsAppsAumid(resolvedPath);
+                    if (string.IsNullOrEmpty(aumid)) aumid = TryDeriveWindowsAppsAumid(exePath);
+                    if (IsSafeAppUmid(aumid))
+                    {
+                        bool ok = StartProcessOnSta(new ProcessStartInfo
+                        {
+                            FileName = "explorer.exe",
+                            Arguments = $"\"shell:AppsFolder\\{aumid}\"",
+                            UseShellExecute = true,
+                        });
+                        RequestImmediateRefresh();
+                        return ok;
+                    }
+                    if (!string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
+                    {
+                        bool ok = StartProcessOnSta(new ProcessStartInfo { FileName = exePath.Trim(), UseShellExecute = true });
+                        RequestImmediateRefresh();
+                        return ok;
+                    }
+                }
                 if (strat == "relaunch-single-instance" && !string.IsNullOrWhiteSpace(resolvedPath) && File.Exists(resolvedPath))
                 {
                     bool ok = StartProcessOnSta(new ProcessStartInfo { FileName = resolvedPath, UseShellExecute = true });
@@ -754,6 +823,23 @@ public sealed class RunningAppsService : IDisposable
                 RequestImmediateRefresh();
                 LogActivation($"tray-nohwnd {targetKey} strat={strat} ok={ok}");
                 return ok;
+            }
+            if (strat == "aumid")
+            {
+                string aumid = IsSafeAppUmid(appUmid) ? appUmid!.Trim() : TryDeriveWindowsAppsAumid(resolvedPath);
+                if (string.IsNullOrEmpty(aumid)) aumid = TryDeriveWindowsAppsAumid(exePath);
+                if (IsSafeAppUmid(aumid))
+                {
+                    bool ok = StartProcessOnSta(new ProcessStartInfo
+                    {
+                        FileName = "explorer.exe",
+                        Arguments = $"\"shell:AppsFolder\\{aumid}\"",
+                        UseShellExecute = true,
+                    });
+                    RequestImmediateRefresh();
+                    LogActivation($"tray-nohwnd {targetKey} strat=aumid ok={ok}");
+                    return ok;
+                }
             }
             if (strat == "relaunch-single-instance" && !string.IsNullOrWhiteSpace(resolvedPath) && File.Exists(resolvedPath))
             {
@@ -1027,16 +1113,17 @@ public sealed class RunningAppsService : IDisposable
 
         if (targetPid == curPid)
         {
+            // Never Thread.Sleep spin-wait on our own UI threads; apply non-blocking foreground directly.
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
             else ShowWindow(hwnd, SW_SHOW);
             BringWindowToTop(hwnd);
-            if (SetForegroundWindow(hwnd) && WaitUntilForeground(hwnd, 6))
+            if (SetForegroundWindow(hwnd))
             {
                 return FocusStepResult.DirectForeground;
             }
             SwitchToThisWindow(hwnd, true);
             SetForegroundWindow(hwnd);
-            return WaitUntilForeground(hwnd, 8) ? FocusStepResult.SwitchToWindow : FocusStepResult.Failed;
+            return GetForegroundWindow() == hwnd ? FocusStepResult.SwitchToWindow : FocusStepResult.Failed;
         }
 
         if (targetPid != 0)
@@ -1059,8 +1146,12 @@ public sealed class RunningAppsService : IDisposable
         }
 
         // Step 3: Brief foreground-thread queue attach ONLY when neither foreground nor target is hung
+        // AND never attach to Progman/WorkerW (desktop shell thread).
         var fg = GetForegroundWindow();
-        if (fg != IntPtr.Zero && !IsHungAppWindow(fg) && !IsHungAppWindow(hwnd))
+        if (fg != IntPtr.Zero &&
+            !ShouldSkipAttachThreadInput(GetWindowClassName(fg)) &&
+            !IsHungAppWindow(fg) &&
+            !IsHungAppWindow(hwnd))
         {
             uint fgTid = GetWindowThreadProcessId(fg, out _);
             uint curTid = GetCurrentThreadId();
@@ -1113,19 +1204,36 @@ public sealed class RunningAppsService : IDisposable
 
     private static string GetFriendlyExeName(string exePath, string fallback)
     {
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return string.IsNullOrWhiteSpace(fallback) ? "" : fallback;
+        }
+
+        if (FriendlyNameCache.TryGetValue(exePath, out var cached))
+        {
+            return !string.IsNullOrEmpty(cached)
+                ? cached
+                : (string.IsNullOrWhiteSpace(fallback) ? Path.GetFileNameWithoutExtension(exePath) : fallback);
+        }
+
+        string resolved = "";
         try
         {
             if (File.Exists(exePath))
             {
                 var info = FileVersionInfo.GetVersionInfo(exePath);
-                if (!string.IsNullOrWhiteSpace(info.FileDescription)) return info.FileDescription.Trim();
-                if (!string.IsNullOrWhiteSpace(info.ProductName)) return info.ProductName.Trim();
+                if (!string.IsNullOrWhiteSpace(info.FileDescription)) resolved = info.FileDescription.Trim();
+                else if (!string.IsNullOrWhiteSpace(info.ProductName)) resolved = info.ProductName.Trim();
             }
         }
         catch
         {
             // Ignore.
         }
+
+        if (FriendlyNameCache.Count > 512) FriendlyNameCache.Clear();
+        FriendlyNameCache[exePath] = resolved;
+        if (!string.IsNullOrEmpty(resolved)) return resolved;
         return string.IsNullOrWhiteSpace(fallback) ? Path.GetFileNameWithoutExtension(exePath) : fallback;
     }
 
@@ -1179,7 +1287,25 @@ public sealed class RunningAppsService : IDisposable
     private const int SC_RESTORE = 0xF120;
     private const int DWMWA_CLOAKED = 14;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint TH32CS_SNAPPROCESS = 0x00000002;
+    private static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
     private const uint INPUT_KEYBOARD = 1;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct PROCESSENTRY32W
+    {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szExeFile;
+    }
     private const uint KEYEVENTF_KEYUP = 0x0002;
     private const ushort VK_CONTROL = 0x11;
     private const ushort VK_MENU = 0x12;
@@ -1239,6 +1365,10 @@ public sealed class RunningAppsService : IDisposable
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
     [DllImport("user32.dll")] private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32FirstW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool Process32NextW(IntPtr hSnapshot, ref PROCESSENTRY32W lppe);
+    [DllImport("kernel32.dll")] private static extern bool ProcessIdToSessionId(uint dwProcessId, out uint pSessionId);
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr hObject);

@@ -1287,6 +1287,12 @@ body {
   white-space: nowrap;
 }
 
+.desktop-stage[data-film-active="true"] .clock-love-ribbon,
+.desktop-stage[data-film-active="true"] .clock-anniv-pill {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .desktop-stage[data-ink="dark"] .clock-love-ribbon {
   background: rgba(255, 250, 246, 0.84);
   border-color: rgba(212, 132, 148, 0.38);
