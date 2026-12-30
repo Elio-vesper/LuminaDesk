@@ -66,9 +66,14 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
     const requests = messages.filter(m => m.cmd === "app.activate");
     assert.equal(requests.length, 1);
     assert.match(root.innerHTML, /data-launch-status="pending"/);
+    assert.match(root.innerHTML, /class="dock-tooltip">Test<\/span>/);
+    assert.match(root.innerHTML, /aria-label="Test"/);
     onMessage({ data: { type: "response", id: requests[0].id, result: true } });
     await new Promise(resolve => setImmediate(resolve));
     assert.match(root.innerHTML, /data-launch-status="sent"/);
+    assert.match(root.innerHTML, /class="dock-tooltip">Test<\/span>/);
+    assert.match(root.innerHTML, /aria-label="Test"/);
+    assert.doesNotMatch(root.innerHTML, /class="dock-tooltip"[^>]*>Request sent/);
     // Let the actual entry point's brief feedback timer elapse before removing the DOM.
     await new Promise(resolve => setTimeout(resolve, 950));
     assert.doesNotMatch(root.innerHTML, /data-launch-status="sent"/);

@@ -295,7 +295,7 @@ export async function bootDock() {
       : { pending: "Opening…", sent: "Request sent", unconfirmed: "Open not confirmed; check window", timeout: "No response yet; please wait" };
     const renderBtn = (item) => {
       const status = launches.state(item.targetPath, item.windowId);
-      const label = status ? labels[status] : item.name;
+      const launchDescription = status ? labels[status] : "";
       return `
       <div class="dock-slot" data-running="${item.running ? "true" : "false"}">
         <button
@@ -308,11 +308,12 @@ export async function bootDock() {
           data-pinned="${item.pinned ? "true" : "false"}"
           data-running="${item.running ? "true" : "false"}"
           data-name="${esc(item.name)}"
-          aria-label="${esc(item.name)}${status ? ": " + esc(label) : ""}"
+          aria-label="${esc(item.name)}"
+          aria-description="${esc(launchDescription)}"
           aria-busy="${status === "pending"}"
           data-launch-status="${status}"
         >
-          <span class="dock-tooltip" role="status">${esc(label)}</span>
+          <span class="dock-tooltip">${esc(item.name)}</span>
           <span class="dock-icon">${renderIcon(item)}</span>
           <span class="dock-dot" data-active="${item.running ? "true" : "false"}"></span>
         </button>
