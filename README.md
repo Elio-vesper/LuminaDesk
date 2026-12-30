@@ -1,48 +1,65 @@
 # LuminaDesk
 
-**A standalone, open-source macOS-inspired Modular Desktop UI & Dynamic Island for Windows 11 — zero third-party shell dependencies.**
+**A standalone, open-source macOS-inspired 3D Modular Desktop UI, Dynamic Island, Floating Dock, and 35mm Filmstrip Backdrop suite for Windows 11 — zero third-party shell dependencies.**
 
-一款完全独立、开源的 Windows 11 极简模块化桌面 UI 与灵动岛套件（零第三方桌面软件依赖，不依赖 Seelen UI）。
+一款完全独立、开源的 Windows 11 立体模块化桌面 UI、灵动岛、悬浮 Dock 与 35mm 动态胶片壁纸套件（零第三方桌面软件依赖，不依赖 Seelen UI）。
+
+---
+
+## What's New in v1.2.0 / v1.2.0 核心升级
+
+- **Native Windows 11 24H2+/26H2 `Progman`/`WorkerW` Desktop Embedding**: Embeds the desktop canvas directly into the OS desktop shell tree (layered `WS_CHILD` on Raised Desktop, with legacy `WorkerW` fallback) so `Win+D` / Show Desktop moves as one atomic DWM layer with **zero original-wallpaper flash**.
+- **Isolated Desktop UI Thread & 0.00% Background CPU/GPU Architecture**: Runs the `Progman`-attached desktop canvas on its own dedicated STA thread (`DesktopSurfaceHost`), decoupling Dynamic Island, Dock, and Settings from `explorer.exe` input queues; eliminates 240Hz transparent compositor burn, disables Chromium occlusion eviction while pausing animation on full-screen window coverage (`EnumWindows`), caches `FileVersionInfo`, and moves all app launching (`StaShellQueue`) off UI threads.
+- **35mm Dynamic Filmstrip Backdrop & 4 Bright Daylight Atmospheres**: Animated dual-track 35mm filmstrip (`A/B/C/D` styles, watch-folder auto-sync, pure-CSS sprockets) paired with 4 bright daylight atmospheres (`Sky Azure`, `Mint Prism`, `Sakura Peach`, `Matcha Sunbeam`) and 4 cinematic dark atmospheres.
+- **8 Bespoke Clock Styles, Independent Typography & Live Counter**: 4 bright medallion/hero clocks + 4 editorial clocks, independent global UI font & clock font selection, and an optional live days/HH:MM:SS relationship or milestone counter.
+- **Desktop Productivity Upgrades**: Layout lock & one-click reset, right-click desktop menu to create new folders and valid Office/Text files (`.docx`, `.xlsx`, `.pptx`, `.txt`), native Windows OLE `CF_HDROP` file drag-and-drop directly into chat/browser windows with macOS-style Dock spring-loading, and left-click close / force-quit actions in both Dock and Dynamic Island.
+- **Fast Boot & Watchdog Supervisor**: Zero-WebView2 `--watchdog` supervisor with crash-loop protection, guaranteed native taskbar/icon restoration, and optional elevated boot task installer (`scripts/Enable-HighPriorityBoot.cmd`).
 
 ---
 
 ## Features / 核心特性
 
 ### 1. Customizable Dynamic Island (Time · Music · Dot · Interactive Wi-Fi & Bluetooth) / 自定义灵动岛
-- **Interactive 3-Zone Wide Capsule**: Live tabular `HH:MM` clock + live animated equalizer & playing track title on the left (with native SMTC + NetEase Cloud Music desktop fallback), iconic status dot in the center, and **clickable Wi-Fi & Bluetooth toggles** on the right (plus a 2-pill Quick Connectivity control strip inside the drawer; right-click or `›` opens Windows Wi-Fi/Bluetooth settings).
-- **Standalone Control Center App (`LuminaDesk 控制中心`)**: Clicking `⚙️` opens a full native macOS-style desktop settings window (5 clean sections: Dynamic Island, Desktop Modules, Floating Dock, Notifications, Background Apps) rather than cramming settings inside the narrow capsule dropdown.
-- **4 Optical Materials & Custom Tint**: Obsidian Ceramic (`黑曜陶瓷`), Smoked Acrylic (`烟熏磨砂`), Frosted Pearl (`珍珠毛玻璃`), and Crystal Clear (`晶莹高透`), plus curated swatches, inline HSL/Hex custom tint, opacity slider, and automatic WCAG luminance contrast switching.
+- **Interactive 3-Zone Wide Capsule**: Live tabular `HH:MM` clock + playing track indicator on the left (native SMTC + NetEase Cloud Music fallback), iconic status dot in the center, and **clickable Wi-Fi & Bluetooth toggles** on the right (plus a 2-pill Quick Connectivity strip inside the drawer; right-click or `›` opens Windows connectivity settings).
+- **Standalone Control Center App (`LuminaDesk 控制中心`)**: Clicking `⚙️` opens a full native desktop settings window (Dynamic Island, Desktop Modules, Floating Dock, Notifications, Background Apps).
+- **4 Optical Materials & Custom Tint**: Obsidian Ceramic (`黑曜陶瓷`), Smoked Acrylic (`烟熏磨砂`), Frosted Pearl (`珍珠毛玻璃`), and Crystal Clear (`晶莹高透`), plus curated swatches, inline HSL/Hex tint, opacity slider, and automatic WCAG contrast switching.
 - **Dual-Slider Proportional Scaling (`大小 + 长短联动`)**:
-  - **Overall Scale (`85%–140%`)**: Proportionally scales the idle capsule, incoming notification alert banner (card width, avatar, typography, padding), and expanded drawer together.
-  - **Idle Capsule Length (`80%–180%`)**: Stretches only the resting capsule width; widening past `132%` surfaces the live playing song title.
-- **Real-Time Notifications & User-Selectable Apps**: Reads Windows 11 `wpndatabase.db` in read-only mode (no DLL injection, no admin rights), supports **Windows Phone Link** for full WeChat/QQ chat text, auto-discovers installed Windows notification apps, and provides in-drawer search + one-click primary app selection.
-- **Background Running Apps & Media Controls (SMTC)**: Curated running apps + tray-minimized desktop app wake-up, user pin/unpin (`★`), smart category toggles (`Chat & AI`, `Music & Video`, `Games & Launchers`), and native Play/Pause/Prev/Next controls.
-- **Fullscreen Awareness**: Automatically hides over fullscreen videos and games while optionally letting incoming alerts pop out without stealing keyboard focus.
+  - **Overall Scale (`85%–140%`)**: Proportionally scales the idle capsule, notification alert banner, and expanded drawer together.
+  - **Idle Capsule Length (`80%–180%`)**: Stretches the resting capsule width; widening past `132%` displays the currently playing track title.
+- **Real-Time Notifications & User-Selectable Apps**: Reads Windows 11 `wpndatabase.db` in read-only mode (no DLL injection, no admin rights), supports **Windows Phone Link** for full WeChat/QQ message text, auto-discovers installed notification apps, and supports one-click primary app selection.
+- **Background Running Apps, Safe Tray Wake & Left-Click Close**: Curated running apps + tray-minimized desktop app wake-up (safe per-app strategies for WeChat, QQ, Steam, ChatGPT MSIX AUMID, NetEase Cloud Music, Bilibili), one-click close or force-quit, pin/unpin (`★`), and SMTC media playback controls.
+- **Fullscreen Awareness**: Automatically hides over fullscreen videos and games while optionally allowing incoming alerts to pop out without stealing keyboard focus (`WS_EX_NOACTIVATE` + click-through).
 
-### 2. 3D Spatial Modular Desktop Canvas / 立体感模块化桌面
-- Translucent 3D spatial-glass widgets floating cleanly behind normal windows over your wallpaper (persisting smoothly through `Win+D`), with **direct drag-to-move** and **corner drag-to-resize** on every module:
-  - **Center 3D Dimensional Clock (`正中立体时钟`)**: Layered extruded 3D typography + floating date pill.
+### 2. 3D Spatial Modular Desktop & 35mm Filmstrip Backdrop / 立体感模块化桌面与动态胶片背景
+- **Native Shell Embedding (`Progman`/`WorkerW`)**: Persists smoothly through `Win+D` with zero native-desktop flicker; supports **layout lock**, **one-click layout reset**, and **direct drag-to-move / corner drag-to-resize** when unlocked:
+  - **Center 3D Clock & Live Counter (`正中立体时钟`)**: 8 curated styles (4 bright daylight + 4 cinematic), independent clock typography, date pill, and optional milestone/relationship counter.
   - **Top-Left Anniversary Calendar (`左上角纪念日日历`)**: Click any date or `+` to record anniversaries, birthdays, exams, and key dates (annual repeat + live day countdowns).
-  - **Bottom-Left Smart Desktop Collections (`左下角三枚桌面文档汇总`)**: Auto-synced **Desktop Folders (`文件夹汇总`)**, **Word Docs (`Word 汇总`)**, and **PDF Docs (`PDF 汇总`)**.
-  - **Top-Right Favorite Apps (`右上角常用应用`)**: Direct 1-click 3×2 tactile launcher for your favorite apps.
-  - **Bottom-Right All Apps Hub (`右下角应用汇总`)**: Searchable Launchpad modal listing all installed PC applications.
+  - **Bottom-Left Smart Desktop Collections (`左下角三枚桌面文档汇总`)**: Auto-synced **Desktop Folders (`文件夹汇总`)**, **Word Docs (`Word 汇总`)**, and **PDF Docs (`PDF 汇总`)** with native OLE file drag-and-drop onto any Windows app.
+  - **Top-Right Favorite Apps (`右上角常用应用`)**: Direct 1-click 3×2 launcher that focuses already-running instances before launching new ones.
+  - **Bottom-Right All Apps Hub (`右下角应用汇总`)**: Instant-open cached Launchpad modal listing installed PC applications.
+  - **Right-Click Desktop Menu**: Instantly create a new **Folder**, **Word (`.docx`)**, **Excel (`.xlsx`)**, **PowerPoint (`.pptx`)**, or **Text (`.txt`)** file, lock/reset layout, or manage filmstrip photos.
 
 ### 3. macOS-Style Auto-Hide Floating Dock with Start & Power Menu / 独立底部 Dock 与开始电源菜单
-- **Start & Power Popover (`开始与电源`)**: Far-left Start orb opens a sleek frosted popover with quick pinned apps, native Windows Start Menu, Control Center, Task Manager, and **Lock / Sleep / Restart / Shut Down** (with 2-step safety confirmation for Restart & Shut Down).
-- **Full Pinned-App Manager in Settings**: Search installed Windows apps, browse any local `.exe`, reorder, or unpin right inside **Control Center -> Bottom Dock**, plus smooth spring hover magnification and right-click pin/unpin.
-- **Guaranteed Reversible Native Shell Integration**: Native Windows Taskbar hiding is opt-in inside **Control Center -> Desktop Modules** and automatically restores on normal exit, crash, session end, tray menu, or via `scripts/restore-windows-shell.ps1`.
+- **Start & Power Popover (`开始与电源`)**: Far-left Start orb opens a frosted popover with pinned quick apps, native Windows Start Menu, Control Center, Task Manager, and **Lock / Sleep / Restart / Shut Down** (2-step safety confirmation for Restart & Shut Down).
+- **Direct App Management**: Left-click running-app close badges, right-click per-app menu (Switch/Open, Pin/Unpin, Close Window, Force Quit), Dock spring-loading during file drag, and full pinned-app ordering in Control Center.
+- **Guaranteed Reversible Native Shell Integration**: Native Windows Taskbar & desktop icon hiding are opt-in and automatically restored on normal exit, crash (`--watchdog`), session end, tray menu, or via `scripts/restore-windows-shell.ps1`.
 
 ### 4. Full Bilingual Localization / 全套中英双语
-- Auto-detects Windows display language on first launch and supports live switching between **简体中文** and **English** across the Dynamic Island, Desktop Canvas, Dock, and Windows System Tray.
+- Auto-detects Windows display language on first launch and supports live switching between **简体中文** and **English** across all 4 surfaces and the system tray.
 
 ---
 
 ## Quick Start / 快速开始
 
 ### Requirements / 运行环境
-- Windows 11 x64 (or Windows 10 `19041+`)
+- Windows 11 x64 (`22H2` / `23H2` / `24H2` / `26H2`) or Windows 10 `19041+`
 - Microsoft Edge WebView2 Runtime (pre-installed on Windows 11)
 - .NET 8 Desktop Runtime (for framework-dependent builds)
+
+### Download Prebuilt Release / 直接下载使用
+Download the latest release from [GitHub Releases](https://github.com/Elio-vesper/LuminaDesk/releases):
+- **`LuminaDesk-v1.2.0-win-x64.zip` (Recommended / 推荐)**: Unpacked fast-boot package (instant startup, no single-file self-extraction delay, includes `scripts/`). Extract to e.g. `D:\Apps\LuminaDesk\` and run `LuminaDesk.exe`.
+- **`LuminaDesk-v1.2.0-singlefile-win-x64.exe`**: Standalone single-file executable for quick tryout.
 
 ### Build From Source / 从源码构建
 
@@ -52,15 +69,19 @@ node --test ui/tests/*.test.mjs
 node ui/build.mjs
 
 # 2. Run C# native host tests
-dotnet test host-tests/LuminaDesk.Tests.csproj
+dotnet test host-tests/LuminaDesk.Tests.csproj -c Release
 
-# 3. Publish single-file executable
+# 3. Publish unpacked fast-boot release (recommended)
+dotnet publish host/LuminaDesk.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64-fastboot
+
+# 4. Or publish single-file executable
 dotnet publish host/LuminaDesk.csproj -c Release -r win-x64 --self-contained false `
-  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/win-x64-singlefile
 ```
 
 ### Optional Helper Scripts / 可选辅助脚本
-- `scripts/configure-banners.ps1` / `scripts/restore-banners.ps1`: Reversibly hides duplicate Windows bottom-right toast banners for your selected primary notification apps while keeping Action Center & Dynamic Island active.
+- `scripts/Enable-HighPriorityBoot.cmd` / `scripts/install-elevated-boot.ps1`: Registers a high-priority Windows logon task launching `LuminaDesk.exe --watchdog` immediately at sign-in with automatic crash recovery.
+- `scripts/configure-banners.ps1` / `scripts/restore-banners.ps1`: Reversibly hides duplicate Windows bottom-right toast banners for selected primary notification apps while keeping Action Center & Dynamic Island active.
 - `scripts/apply-blue-archive-icons.ps1` (`-Restore` to undo): Applies matching macOS-style blue zipper icons to `.zip`, `.7z`, `.rar`, `.tar`, and `.gz` files in Windows Explorer.
 - `scripts/restore-windows-shell.ps1`: Emergency one-click restoration of native Windows Taskbar and Desktop Icons.
 
@@ -70,6 +91,7 @@ dotnet publish host/LuminaDesk.csproj -c Release -r win-x64 --self-contained fal
 - 100% local offline execution — zero telemetry, zero external network requests.
 - Recent notification history stays strictly in memory (up to 5 items) and is never written to disk.
 - Zero memory injection or modification of chat clients (WeChat/QQ).
+- Native desktop embedding cleanly detaches from `Progman`/`WorkerW` on shutdown and never calls `SPI_SETDESKWALLPAPER` on Win11 24H2+.
 
 ## License
 

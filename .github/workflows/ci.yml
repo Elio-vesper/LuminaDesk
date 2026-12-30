@@ -3,6 +3,7 @@ name: Build & Test LuminaDesk
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
 
@@ -33,16 +34,27 @@ jobs:
       - name: Run C# Host Unit Tests
         run: dotnet test host-tests/LuminaDesk.Tests.csproj -c Release --verbosity normal
 
+      - name: Publish Unpacked Fast-Boot Release Package
+        shell: pwsh
+        run: |
+          dotnet publish host/LuminaDesk.csproj -c Release -r win-x64 --self-contained false -o publish/win-x64-fastboot
+          New-Item -ItemType Directory -Force -Path publish/win-x64-fastboot/ui/dist | Out-Null
+          Copy-Item -Path ui/dist/* -Destination publish/win-x64-fastboot/ui/dist/ -Force
+          New-Item -ItemType Directory -Force -Path publish/win-x64-fastboot/scripts | Out-Null
+          Copy-Item -Path scripts/* -Destination publish/win-x64-fastboot/scripts/ -Force
+          Compress-Archive -Path publish/win-x64-fastboot/* -DestinationPath publish/LuminaDesk-win-x64.zip -Force
+
       - name: Publish Single-File Release (Framework-Dependent)
         run: >
           dotnet publish host/LuminaDesk.csproj
           -c Release -r win-x64 --self-contained false
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -o publish/win-x64
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -o publish/win-x64-singlefile
 
-      - name: Upload Build Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LuminaDesk-win-x64
-          path: publish/win-x64/LuminaDesk.exe
+          path: |
+            publish/LuminaDesk-win-x64.zip
+            publish/win-x64-singlefile/LuminaDesk.exe
