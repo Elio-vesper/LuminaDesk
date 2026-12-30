@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
 using System.Text;
@@ -9,22 +11,30 @@ namespace LuminaDesk.Services;
 public static class StartupManager
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string SerializeKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize";
     private const string ValueName = "LuminaDesk";
+    private const string StartupShortcutName = "LuminaDesk.lnk";
     public const string FastTaskName = "LuminaDesk_InstantBoot";
 
     public static bool IsEnabled()
     {
-        if (IsFastTaskRegistered()) return true;
+        // Check fast local registry & Startup shortcut first (<1ms, zero subprocess spawn).
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
             var val = key?.GetValue(ValueName) as string;
-            return !string.IsNullOrWhiteSpace(val);
+            if (!string.IsNullOrWhiteSpace(val)) return true;
         }
-        catch
+        catch { }
+
+        try
         {
-            return false;
+            var lnk = GetStartupShortcutPath();
+            if (!string.IsNullOrEmpty(lnk) && File.Exists(lnk)) return true;
         }
+        catch { }
+
+        return IsFastTaskRegistered();
     }
 
     public static void SetEnabled(bool enabled, string? explicitExePath = null)
@@ -33,21 +43,20 @@ public static class StartupManager
         if (enabled)
         {
             if (string.IsNullOrWhiteSpace(exePath)) return;
-            // Prefer zero-delay Task Scheduler Logon Trigger (bypasses Windows 11's ~10s HKCU\Run delay).
-            bool taskOk = TryRegisterFastLogonTask(exePath);
-            if (taskOk)
-            {
-                RemoveRunKey();
-            }
-            else
-            {
-                WriteRunKey(exePath);
-            }
+            // Triple-belt zero-delay startup (deduplicated in ~2ms by Program.cs single-instance Mutex):
+            // 1. HKCU\Run + Explorer\Serialize StartupDelayInMSec=0 (eliminates Windows 11's 10s Run delay!)
+            // 2. User Startup folder shortcut (honored across Cold Boot, Restart, AND Fast Startup/Hiberboot!)
+            // 3. Task Scheduler LogonTrigger with Parallel policy + RestartOnFailure
+            WriteZeroStartupDelayPolicy();
+            WriteRunKey(exePath);
+            TryWriteStartupShortcut(exePath);
+            TryRegisterFastLogonTask(exePath);
         }
         else
         {
             TryDeleteFastLogonTask();
             RemoveRunKey();
+            TryDeleteStartupShortcut();
         }
     }
 
@@ -68,7 +77,7 @@ public static class StartupManager
                 <LogonTrigger>
                   <Enabled>true</Enabled>
                   <UserId>{escapedUser}</UserId>
-                  <Delay>PT0S</Delay>
+                  <Delay>PT1S</Delay>
                 </LogonTrigger>
               </Triggers>
               <Principals>
@@ -79,12 +88,16 @@ public static class StartupManager
                 </Principal>
               </Principals>
               <Settings>
-                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
                 <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
                 <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
                 <AllowHardTerminate>false</AllowHardTerminate>
                 <StartWhenAvailable>true</StartWhenAvailable>
                 <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+                <RestartOnFailure>
+                  <Interval>PT1M</Interval>
+                  <Count>3</Count>
+                </RestartOnFailure>
                 <IdleSettings>
                   <StopOnIdleEnd>false</StopOnIdleEnd>
                   <RestartOnIdle>false</RestartOnIdle>
@@ -105,6 +118,64 @@ public static class StartupManager
               </Actions>
             </Task>
             """;
+    }
+
+    private static string GetStartupShortcutPath()
+    {
+        var dir = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+        return string.IsNullOrWhiteSpace(dir) ? "" : Path.Combine(dir, StartupShortcutName);
+    }
+
+    private static void WriteZeroStartupDelayPolicy()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(SerializeKeyPath, writable: true);
+            key?.SetValue("StartupDelayInMSec", 0, RegistryValueKind.DWord);
+            key?.SetValue("WaitForIdleState", 0, RegistryValueKind.DWord);
+        }
+        catch { }
+    }
+
+    private static void TryWriteStartupShortcut(string exePath)
+    {
+        var lnkPath = GetStartupShortcutPath();
+        if (string.IsNullOrEmpty(lnkPath)) return;
+        object? shell = null;
+        object? sc = null;
+        try
+        {
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType is null) return;
+            shell = Activator.CreateInstance(shellType);
+            if (shell is null) return;
+            sc = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+            if (sc is null) return;
+            var scType = sc.GetType();
+            scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { exePath });
+            scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(exePath) ?? "" });
+            scType.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { "LuminaDesk Desktop Suite" });
+            scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
+        }
+        catch { }
+        finally
+        {
+            if (sc is not null && Marshal.IsComObject(sc)) Marshal.FinalReleaseComObject(sc);
+            if (shell is not null && Marshal.IsComObject(shell)) Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    private static void TryDeleteStartupShortcut()
+    {
+        try
+        {
+            var lnkPath = GetStartupShortcutPath();
+            if (!string.IsNullOrEmpty(lnkPath) && File.Exists(lnkPath))
+            {
+                File.Delete(lnkPath);
+            }
+        }
+        catch { }
     }
 
     private static bool IsFastTaskRegistered()

@@ -8,6 +8,7 @@ public sealed class ShellVisibilityService
 {
     private bool _weHidTaskbar;
     private bool _weHidDesktopIcons;
+    private bool _wantDesktopIconsHidden;
 
     public static bool ShouldRehideTaskbar(bool weHidTaskbar, bool taskbarVisible, string? foregroundClass)
     {
@@ -15,6 +16,27 @@ public sealed class ShellVisibilityService
         if (string.Equals(foregroundClass, "Windows.UI.Core.CoreWindow", StringComparison.OrdinalIgnoreCase))
             return false;
         return true;
+    }
+
+    public static bool ShouldRehideDesktopIcons(bool wantHidden, bool iconsCurrentlyVisible)
+    {
+        return wantHidden && iconsCurrentlyVisible;
+    }
+
+    public void EnforceDesktopIconsHiddenIfNeeded()
+    {
+        if (!_wantDesktopIconsHidden) return;
+        try
+        {
+            if (ShouldRehideDesktopIcons(_wantDesktopIconsHidden, AreNativeDesktopIconsVisible()))
+            {
+                SetNativeDesktopIconsHidden(true);
+            }
+        }
+        catch
+        {
+            // Keep resilient.
+        }
     }
 
     public void EnforceTaskbarHiddenIfNeeded()
@@ -76,6 +98,7 @@ public sealed class ShellVisibilityService
 
     public void SetNativeDesktopIconsHidden(bool hidden)
     {
+        _wantDesktopIconsHidden = hidden;
         try
         {
             var defView = FindShellDefView();

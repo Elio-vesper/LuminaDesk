@@ -485,16 +485,125 @@ public sealed class RunningAppsService : IDisposable
         return hasAppWindow || hasResizableFrameOrMinMax;
     }
 
+    private static readonly HashSet<string> SafeSingleInstanceRelaunchExes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cloudmusic.exe", "bilibili.exe", "哔哩哔哩.exe", "discord.exe",
+        "feishu.exe", "lark.exe", "dingtalk.exe", "spotify.exe",
+        "qqmusic.exe", "telegram.exe", "wegame.exe", "epicgameslauncher.exe",
+    };
+
+    private static readonly HashSet<string> SysCommandRestoreExes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "weixin.exe", "wechat.exe", "qq.exe", "qqex.exe",
+    };
+
+    private static readonly System.Text.RegularExpressions.Regex WindowsAppsPathRegex = new(
+        @"\\WindowsApps\\([^\\_]+)_(\d+\.\d+\.\d+\.\d+)_[^\\]*__([a-z0-9]+)\\",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static string ResolveTrayWakeStrategy(string? exeKey)
+    {
+        var key = (exeKey ?? "").Trim().ToLowerInvariant();
+        if (key == "steam.exe") return "protocol:steam://open/main";
+        if (SafeSingleInstanceRelaunchExes.Contains(key)) return "relaunch-single-instance";
+        if (SysCommandRestoreExes.Contains(key)) return "syscommand-restore";
+        return "switch-window";
+    }
+
+    public static string TryDeriveWindowsAppsAumid(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath)) return "";
+        var m = WindowsAppsPathRegex.Match(exePath.Trim());
+        if (!m.Success) return "";
+        var family = $"{m.Groups[1].Value}_{m.Groups[3].Value}!App";
+        return IsSafeAppUmid(family) ? family : "";
+    }
+
+    private static bool StartProcessOnSta(ProcessStartInfo psi)
+    {
+        bool ok = false;
+        using var done = new ManualResetEventSlim(false);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Process.Start(psi);
+                ok = true;
+            }
+            catch
+            {
+                ok = false;
+            }
+            finally
+            {
+                done.Set();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "LuminaDesk-StaLauncher",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        done.Wait(2500);
+        return ok;
+    }
+
+    private static string ResolveShortcutTargetOnSta(string lnkPath)
+    {
+        string target = "";
+        using var done = new ManualResetEventSlim(false);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var sc = IconExtractor.ResolveShortcutInfo(lnkPath);
+                if (!string.IsNullOrWhiteSpace(sc.TargetPath) && File.Exists(sc.TargetPath))
+                {
+                    target = sc.TargetPath;
+                }
+            }
+            catch { }
+            finally { done.Set(); }
+        })
+        {
+            IsBackground = true,
+            Name = "LuminaDesk-LnkResolver",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        done.Wait(1500);
+        return target;
+    }
+
+    private static void LogActivation(string detail)
+    {
+        try
+        {
+            var path = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "LuminaDesk",
+                "activation.log");
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            if (File.Exists(path) && new FileInfo(path).Length > 12_000)
+            {
+                File.WriteAllText(path, "");
+            }
+            File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] {detail}\n");
+        }
+        catch { }
+    }
+
     /// <summary>
-    /// Focuses an existing running window cleanly WITHOUT blocking cross-process message queues
-    /// and WITHOUT spawning duplicate app instances.
-    /// When <paramref name="allowLaunchNew"/> is false (Dynamic Island "Running Apps"),
-    /// NEVER calls Process.Start on an executable — strictly wakes the existing real window
-    /// (plus safe steam://open/main protocol only when Steam closed its window to tray).
+    /// Focuses an existing running window cleanly WITHOUT blocking cross-process message queues,
+    /// WITHOUT injecting Alt/Right-Alt keystrokes, and WITHOUT spawning duplicate app instances.
     /// </summary>
     public bool ActivateApp(long? windowId, string? exePath, string? appUmid, bool allowLaunchNew = true)
     {
-        // 1. Direct HWND activation (strictly verify it is alive and NOT an internal tray/helper window)
+        var sw = Stopwatch.StartNew();
+
+        // 1. Direct HWND activation (strictly verify it is alive, visible, and NOT an internal tray/helper window)
         if (windowId.HasValue && windowId.Value != 0)
         {
             var hwnd = new IntPtr(windowId.Value);
@@ -502,61 +611,94 @@ public sealed class RunningAppsService : IDisposable
             {
                 var cls = GetWindowClassName(hwnd);
                 var ttl = GetWindowTitle(hwnd);
-                if (!IsInternalTrayOrMessageWindow(cls, ttl))
+                if (!IsInternalTrayOrMessageWindow(cls, ttl) && (IsWindowVisible(hwnd) || IsCloaked(hwnd)))
                 {
                     ForceFocusWindow(hwnd);
                     RequestImmediateRefresh();
+                    LogActivation($"direct-hwnd 0x{hwnd.ToInt64():X} cls={cls} {sw.ElapsedMilliseconds}ms");
                     return true;
                 }
             }
         }
 
-        // Resolve .lnk shortcuts to their real target .exe so Dock pinned shortcuts match running windows!
+        // Resolve .lnk shortcuts on STA thread so WScript.Shell COM never stalls on MTA ThreadPool.
         string resolvedPath = exePath?.Trim() ?? "";
         if (resolvedPath.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(resolvedPath))
         {
-            var sc = IconExtractor.ResolveShortcutInfo(resolvedPath);
-            if (!string.IsNullOrWhiteSpace(sc.TargetPath) && File.Exists(sc.TargetPath))
+            var lnkTarget = ResolveShortcutTargetOnSta(resolvedPath);
+            if (!string.IsNullOrWhiteSpace(lnkTarget))
             {
-                resolvedPath = sc.TargetPath;
+                resolvedPath = lnkTarget;
             }
         }
 
         var targetKey = ProcessFilter.NormalizeExeKey(resolvedPath);
 
         // 2. Smart 3-tier existing window lookup:
-        //    Tier 1: Visible/Minimized window
-        //    Tier 2: Cloaked (virtual desktop) window
-        //    Tier 3: Strictly validated tray-hidden REAL main window (NEVER WxTrayIconMessageWindow / Chrome_WidgetWin_0 / DDE)
+        //    Tier 1: Visible/Minimized window -> native SwitchToThisWindow (zero freeze, zero Alt hack)
+        //    Tier 2: Cloaked (virtual desktop) window -> native SwitchToThisWindow
+        //    Tier 3: Tray-hidden REAL main window -> safe per-app wake strategy (NEVER raw ShowWindowAsync(SW_SHOW)!)
         if (!string.IsNullOrEmpty(targetKey))
         {
-            var existingWin = FindBestWindowByExeKey(targetKey);
+            var (existingWin, isHiddenTray) = FindBestWindowByExeKeyDetailed(targetKey);
             if (existingWin != IntPtr.Zero)
             {
+                if (!isHiddenTray)
+                {
+                    ForceFocusWindow(existingWin);
+                    RequestImmediateRefresh();
+                    LogActivation($"visible-win {targetKey} 0x{existingWin.ToInt64():X} {sw.ElapsedMilliseconds}ms");
+                    return true;
+                }
+
+                // Tray-hidden app: use safe per-app wake strategy to avoid popping frozen Qt/Electron ghost HWNDs!
+                var strat = ResolveTrayWakeStrategy(targetKey);
+                LogActivation($"tray-wake {targetKey} strat={strat} hwnd=0x{existingWin.ToInt64():X}");
+                if (strat == "protocol:steam://open/main")
+                {
+                    bool ok = StartProcessOnSta(new ProcessStartInfo { FileName = "steam://open/main", UseShellExecute = true });
+                    RequestImmediateRefresh();
+                    return ok;
+                }
+                if (strat == "relaunch-single-instance" && !string.IsNullOrWhiteSpace(resolvedPath) && File.Exists(resolvedPath))
+                {
+                    bool ok = StartProcessOnSta(new ProcessStartInfo { FileName = resolvedPath, UseShellExecute = true });
+                    RequestImmediateRefresh();
+                    return ok;
+                }
+                if (strat == "syscommand-restore")
+                {
+                    WakeHiddenMainWindowSafely(existingWin);
+                    RequestImmediateRefresh();
+                    return true;
+                }
+
                 ForceFocusWindow(existingWin);
                 RequestImmediateRefresh();
                 return true;
             }
         }
 
-        // 3. Special safe protocol wake for Steam (Steam destroys its main HWND when closed to tray;
-        //    steam://open/main brings up the existing Steam client without spawning a duplicate).
+        // 3. Running app with no top-level HWND (e.g. Steam / single-instance media player closed to tray)
         if (!allowLaunchNew)
         {
-            if (targetKey.Equals("steam.exe", StringComparison.OrdinalIgnoreCase))
+            var strat = ResolveTrayWakeStrategy(targetKey);
+            if (strat == "protocol:steam://open/main")
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo { FileName = "steam://open/main", UseShellExecute = true });
-                    RequestImmediateRefresh();
-                    return true;
-                }
-                catch
-                {
-                    return false;
-                }
+                bool ok = StartProcessOnSta(new ProcessStartInfo { FileName = "steam://open/main", UseShellExecute = true });
+                RequestImmediateRefresh();
+                LogActivation($"tray-nohwnd {targetKey} strat={strat} ok={ok}");
+                return ok;
             }
-            // NEVER spawn a new executable when invoked from "Running Apps"!
+            if (strat == "relaunch-single-instance" && !string.IsNullOrWhiteSpace(resolvedPath) && File.Exists(resolvedPath))
+            {
+                bool ok = StartProcessOnSta(new ProcessStartInfo { FileName = resolvedPath, UseShellExecute = true });
+                RequestImmediateRefresh();
+                LogActivation($"tray-nohwnd {targetKey} strat={strat} ok={ok}");
+                return ok;
+            }
+            // NEVER spawn a duplicate instance of multi-instance apps (WeChat/QQ/Chrome) from "Running Apps"!
+            LogActivation($"tray-nohwnd-skip {targetKey} allowLaunchNew=false");
             return false;
         }
 
@@ -566,37 +708,27 @@ public sealed class RunningAppsService : IDisposable
             : resolvedPath;
         if (!string.IsNullOrWhiteSpace(launchPath) && File.Exists(launchPath))
         {
-            try
+            bool ok = StartProcessOnSta(new ProcessStartInfo
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = launchPath,
-                    UseShellExecute = true,
-                });
-                return true;
-            }
-            catch
-            {
-                // Fall through.
-            }
+                FileName = launchPath,
+                UseShellExecute = true,
+            });
+            LogActivation($"launch-path {targetKey} ok={ok} {sw.ElapsedMilliseconds}ms");
+            if (ok) return true;
         }
 
-        if (IsSafeAppUmid(appUmid))
+        // 5. Fallback for MSIX / WindowsApps pinned apps whose versioned path auto-updated (e.g. OpenAI.Codex / ChatGPT)
+        string effectiveUmid = IsSafeAppUmid(appUmid) ? appUmid!.Trim() : TryDeriveWindowsAppsAumid(exePath);
+        if (IsSafeAppUmid(effectiveUmid))
         {
-            try
+            bool ok = StartProcessOnSta(new ProcessStartInfo
             {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"\"shell:AppsFolder\\{appUmid!.Trim()}\"",
-                    UseShellExecute = true,
-                });
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
+                FileName = "explorer.exe",
+                Arguments = $"\"shell:AppsFolder\\{effectiveUmid}\"",
+                UseShellExecute = true,
+            });
+            LogActivation($"launch-aumid {effectiveUmid} ok={ok} {sw.ElapsedMilliseconds}ms");
+            return ok;
         }
 
         return false;
@@ -624,14 +756,9 @@ public sealed class RunningAppsService : IDisposable
         if (string.Equals(activationType, "protocol", StringComparison.OrdinalIgnoreCase) &&
             IsSafeHttpUrl(launchArgs))
         {
-            try
+            if (StartProcessOnSta(new ProcessStartInfo { FileName = launchArgs!.Trim(), UseShellExecute = true }))
             {
-                Process.Start(new ProcessStartInfo { FileName = launchArgs!.Trim(), UseShellExecute = true });
                 return true;
-            }
-            catch
-            {
-                // Fall through to AppsFolder launch.
             }
         }
 
@@ -682,6 +809,11 @@ public sealed class RunningAppsService : IDisposable
     ///         Chrome_WidgetWin_0, OleDdeWndClass, tooltips, and small helper windows).
     /// </summary>
     private IntPtr FindBestWindowByExeKey(string targetExeKey)
+    {
+        return FindBestWindowByExeKeyDetailed(targetExeKey).Hwnd;
+    }
+
+    private (IntPtr Hwnd, bool IsHiddenTray) FindBestWindowByExeKeyDetailed(string targetExeKey)
     {
         var ownHwnds = _ownHwndsProvider();
         bool isExplorer = targetExeKey.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
@@ -747,15 +879,26 @@ public sealed class RunningAppsService : IDisposable
             return true;
         }, IntPtr.Zero);
 
-        if (tier1Visible != IntPtr.Zero) return tier1Visible;
-        if (tier2Cloaked != IntPtr.Zero) return tier2Cloaked;
-        return tier3HiddenMain;
+        if (tier1Visible != IntPtr.Zero) return (tier1Visible, false);
+        if (tier2Cloaked != IntPtr.Zero) return (tier2Cloaked, false);
+        return (tier3HiddenMain, tier3HiddenMain != IntPtr.Zero);
+    }
+
+    private static void WakeHiddenMainWindowSafely(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
+        GetWindowThreadProcessId(hwnd, out var targetPid);
+        if (targetPid != 0) AllowSetForegroundWindow(targetPid);
+        // Politely request the target window's own WndProc to restore (never inject Alt or block queues).
+        PostMessage(hwnd, WM_SYSCOMMAND, new IntPtr(SC_RESTORE), IntPtr.Zero);
+        SwitchToThisWindow(hwnd, true);
+        SetForegroundWindow(hwnd);
     }
 
     /// <summary>
-    /// Non-blocking cross-process focus helper: uses ShowWindowAsync + AllowSetForegroundWindow
-    /// instead of synchronous ShowWindow / AttachThreadInput so activating Qt/Electron apps
-    /// (WeChat, QQ, Steam, etc.) can NEVER deadlock LuminaDesk or the target app's UI thread.
+    /// Non-blocking cross-process focus helper: uses Windows' official SwitchToThisWindow +
+    /// AllowSetForegroundWindow (ZERO AttachThreadInput, ZERO synthetic Alt/Right-Alt keybd_event!)
+    /// so activating Qt/Electron/Win32 apps can NEVER deadlock or trigger stuck Alt menu traps.
     /// </summary>
     public static void ForceFocusWindow(IntPtr hwnd)
     {
@@ -766,28 +909,15 @@ public sealed class RunningAppsService : IDisposable
 
         if (targetPid == curPid)
         {
-            // Same-process LuminaDesk surface: safe to show & foreground directly without AttachThreadInput.
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
             else ShowWindow(hwnd, SW_SHOW);
             BringWindowToTop(hwnd);
             if (!SetForegroundWindow(hwnd))
             {
-                keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
-                keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
-                BringWindowToTop(hwnd);
+                SwitchToThisWindow(hwnd, true);
                 SetForegroundWindow(hwnd);
             }
             return;
-        }
-
-        // Cross-process activation: strictly asynchronous so a busy target window can NEVER hang us.
-        if (IsIconic(hwnd))
-        {
-            ShowWindowAsync(hwnd, SW_RESTORE);
-        }
-        else if (!IsWindowVisible(hwnd))
-        {
-            ShowWindowAsync(hwnd, SW_SHOW);
         }
 
         if (targetPid != 0)
@@ -795,14 +925,10 @@ public sealed class RunningAppsService : IDisposable
             AllowSetForegroundWindow(targetPid);
         }
 
-        if (!SetForegroundWindow(hwnd))
-        {
-            // Gentle single Alt release unlocks Windows foreground transfer without coupling thread queues.
-            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
-            keybd_event(VK_MENU, 0, KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP, UIntPtr.Zero);
-            AllowSetForegroundWindow(targetPid);
-            SetForegroundWindow(hwnd);
-        }
+        // Native OS Alt+Tab / Taskbar switcher: cleanly restores minimized windows and transfers focus
+        // without thread attachment or synthetic Alt key injection.
+        SwitchToThisWindow(hwnd, true);
+        SetForegroundWindow(hwnd);
     }
 
     public static string TryGetProcessPath(int pid)
@@ -885,11 +1011,10 @@ public sealed class RunningAppsService : IDisposable
     private const int SW_SHOW = 5;
     private const int SW_RESTORE = 9;
     private const uint WM_CLOSE = 0x0010;
+    private const uint WM_SYSCOMMAND = 0x0112;
+    private const int SC_RESTORE = 0xF120;
     private const int DWMWA_CLOAKED = 14;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-    private const byte VK_MENU = 0x12;
-    private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
-    private const uint KEYEVENTF_KEYUP = 0x0002;
 
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
@@ -905,10 +1030,9 @@ public sealed class RunningAppsService : IDisposable
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+    [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint dwProcessId);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-    [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr hObject);

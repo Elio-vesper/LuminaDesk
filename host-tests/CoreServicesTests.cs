@@ -44,10 +44,11 @@ public class CoreServicesTests
     }
 
     [Fact]
-    public void StartupManager_BuildFastLogonTaskXmlSetsZeroDelayBatterySafeAndHighPriority()
+    public void StartupManager_BuildFastLogonTaskXmlSetsParallelBatterySafeAndFailureRestart()
     {
         var xml = StartupManager.BuildFastLogonTaskXml(@"D:\Apps\LuminaDesk\LuminaDesk.exe", @"PC\User");
-        Assert.Contains("<Delay>PT0S</Delay>", xml);
+        Assert.Contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>", xml);
+        Assert.Contains("<RestartOnFailure>", xml);
         Assert.Contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>", xml);
         Assert.Contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>", xml);
         Assert.Contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", xml);
@@ -209,6 +210,35 @@ public class CoreServicesTests
         Assert.False(RunningAppsService.IsRealHiddenMainWindow("Qt51514WxTrayIconMessageWindowClass", "WxTrayIconMessageWindow", 0x04C00000, 0x00000100, 1280, 779));
         Assert.False(RunningAppsService.IsRealHiddenMainWindow("Chrome_WidgetWin_0", "", 0x06CF0000, 0x00000100, 853, 513));
         Assert.False(RunningAppsService.IsRealHiddenMainWindow("OleDdeWndClass", "DDE Server Window", unchecked((int)0x84000000), 0, 0, 0));
+    }
+
+    [Fact]
+    public void RunningAppsService_ResolvesSafeTrayWakeStrategyAndStaleWindowsAppsAumid()
+    {
+        Assert.Equal("protocol:steam://open/main", RunningAppsService.ResolveTrayWakeStrategy("steam.exe"));
+        Assert.Equal("relaunch-single-instance", RunningAppsService.ResolveTrayWakeStrategy("cloudmusic.exe"));
+        Assert.Equal("relaunch-single-instance", RunningAppsService.ResolveTrayWakeStrategy("哔哩哔哩.exe"));
+        Assert.Equal("syscommand-restore", RunningAppsService.ResolveTrayWakeStrategy("weixin.exe"));
+        Assert.Equal("syscommand-restore", RunningAppsService.ResolveTrayWakeStrategy("qq.exe"));
+
+        Assert.Equal(
+            "OpenAI.Codex_2p2nqsd0c76g0!App",
+            RunningAppsService.TryDeriveWindowsAppsAumid(@"C:\Program Files\WindowsApps\OpenAI.Codex_26.1218.6710.0_x64__2p2nqsd0c76g0\app\ChatGPT.exe"));
+        Assert.Equal("", RunningAppsService.TryDeriveWindowsAppsAumid(@"D:\Weixin\Weixin.exe"));
+    }
+
+    [Fact]
+    public void DockForm_SkipsRedundantGeometrySyncWhenBoundsAndPopoverStateUnchanged()
+    {
+        Assert.True(DockForm.ShouldSkipGeometrySync(
+            lastLeft: 600, lastTop: 939, lastWidth: 500, lastHeight: 128, lastPopover: false,
+            left: 600, top: 939, width: 500, height: 128, hasPopover: false));
+        Assert.False(DockForm.ShouldSkipGeometrySync(
+            lastLeft: 600, lastTop: 939, lastWidth: 500, lastHeight: 128, lastPopover: false,
+            left: 580, top: 939, width: 540, height: 128, hasPopover: false));
+        Assert.False(DockForm.ShouldSkipGeometrySync(
+            lastLeft: 600, lastTop: 939, lastWidth: 500, lastHeight: 128, lastPopover: false,
+            left: 600, top: 939, width: 500, height: 128, hasPopover: true));
     }
 
     [Fact]

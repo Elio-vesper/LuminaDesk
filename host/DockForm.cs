@@ -7,6 +7,30 @@ public sealed class DockForm : WebSurfaceForm
 {
     private long _startOpenedAtTick;
     private int _lastItemCount;
+    private int _lastLeft = int.MinValue;
+    private int _lastTop = int.MinValue;
+    private int _lastWidth = -1;
+    private int _lastHeight = -1;
+    private bool _lastPopoverState;
+
+    public static bool ShouldSkipGeometrySync(
+        int lastLeft,
+        int lastTop,
+        int lastWidth,
+        int lastHeight,
+        bool lastPopover,
+        int left,
+        int top,
+        int width,
+        int height,
+        bool hasPopover)
+    {
+        return lastLeft == left &&
+               lastTop == top &&
+               lastWidth == width &&
+               lastHeight == height &&
+               lastPopover == hasPopover;
+    }
 
     public bool StartMenuOpen { get; private set; }
     public bool AppMenuOpen { get; private set; }
@@ -54,8 +78,19 @@ public sealed class DockForm : WebSurfaceForm
         int left = screen.Bounds.Left + (screen.Bounds.Width - physW) / 2;
         int top = screen.Bounds.Bottom - physH;
 
+        bool popover = HasOpenPopover;
+        if (ShouldSkipGeometrySync(_lastLeft, _lastTop, _lastWidth, _lastHeight, _lastPopoverState, left, top, physW, physH, popover))
+        {
+            return;
+        }
+        _lastLeft = left;
+        _lastTop = top;
+        _lastWidth = physW;
+        _lastHeight = physH;
+        _lastPopoverState = popover;
+
         uint flags = SWP_NOOWNERZORDER;
-        if (!HasOpenPopover) flags |= SWP_NOACTIVATE;
+        if (!popover) flags |= SWP_NOACTIVATE;
 
         SetWindowPos(Handle, HWND_TOPMOST, left, top, physW, physH, flags);
         BackdropController.ExtendTransparentFrame(Handle);
@@ -104,15 +139,16 @@ public sealed class DockForm : WebSurfaceForm
         if (show)
         {
             SyncGeometry(itemCount);
-            if (!Visible)
+            if (!IsWindowVisible(Handle))
             {
                 ShowWindow(Handle, HasOpenPopover ? SW_SHOW : SW_SHOWNOACTIVATE);
                 Visible = true;
             }
         }
-        else if (Visible && !HasOpenPopover)
+        else if (IsWindowVisible(Handle) && !HasOpenPopover)
         {
-            Hide();
+            ShowWindow(Handle, SW_HIDE);
+            Visible = false;
         }
     }
 
@@ -206,6 +242,7 @@ public sealed class DockForm : WebSurfaceForm
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_NOOWNERZORDER = 0x0200;
+    private const int SW_HIDE = 0;
     private const int SW_SHOWNOACTIVATE = 4;
     private const int SW_SHOW = 5;
     private const int WM_ACTIVATE = 0x0006;
@@ -214,5 +251,6 @@ public sealed class DockForm : WebSurfaceForm
     [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
     [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 }

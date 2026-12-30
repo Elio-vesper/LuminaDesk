@@ -137,6 +137,10 @@ public class BackdropAndHubTests
         Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: true, taskbarVisible: false, foregroundClass: "Chrome_WidgetWin_1"));
         Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: false, taskbarVisible: true, foregroundClass: "Chrome_WidgetWin_1"));
         Assert.False(ShellVisibilityService.ShouldRehideTaskbar(weHidTaskbar: true, taskbarVisible: true, foregroundClass: "Windows.UI.Core.CoreWindow"));
+
+        Assert.True(ShellVisibilityService.ShouldRehideDesktopIcons(wantHidden: true, iconsCurrentlyVisible: true));
+        Assert.False(ShellVisibilityService.ShouldRehideDesktopIcons(wantHidden: true, iconsCurrentlyVisible: false));
+        Assert.False(ShellVisibilityService.ShouldRehideDesktopIcons(wantHidden: false, iconsCurrentlyVisible: true));
     }
 
     [Fact]

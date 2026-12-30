@@ -84,8 +84,10 @@ export async function bootLuminaIsland() {
     onRemovePrimaryNotif: (id) => store.removePrimaryNotifApp(id),
     onToggleExtraApps: () => store.toggleExtraApps(),
     onActivateApp: (item) => {
-      store.closeDrawer();
-      setTimeout(() => bridge.activateApp(item), 25);
+      // Activate while IslandForm still holds legal foreground lock so Windows allows direct
+      // foreground transfer without focus hacks; then close drawer smoothly right after.
+      bridge.activateApp(item);
+      setTimeout(() => store.closeDrawer(), 70);
     },
     onCloseApp: (item, force = false) => {
       bridge.closeApp(item, force);

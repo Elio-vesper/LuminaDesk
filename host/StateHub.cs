@@ -187,7 +187,8 @@ public sealed class StateHub : ApplicationContext
             _latestRunning = snap;
             _islandForm.PostEvent("runningApps.changed", snap);
             if (_settingsInitialized) _settingsForm.PostEvent("runningApps.changed", snap);
-            RebuildAndPushDockItems();
+            // Marshal Dock rebuild onto the STA UI thread so _config and COM IconExtractor never race on MTA timer threads.
+            RunOnUi(RebuildAndPushDockItems);
         };
 
         _fullscreenService.Changed += fs =>
@@ -251,7 +252,27 @@ public sealed class StateHub : ApplicationContext
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "LuminaDesk",
                 "WebView2Data");
-            var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+            CoreWebView2Environment? env = null;
+            Exception? lastBootEx = null;
+            int[] retryDelaysMs = { 500, 1000, 2000, 3000, 4000 };
+            for (int attempt = 0; attempt <= retryDelaysMs.Length; attempt++)
+            {
+                try
+                {
+                    env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+                    break;
+                }
+                catch (Exception ex) when (attempt < retryDelaysMs.Length && !_disposing)
+                {
+                    lastBootEx = ex;
+                    LogBoot($"webview2.env.retry.{attempt + 1}: {ex.Message}");
+                    await Task.Delay(retryDelaysMs[attempt]);
+                }
+            }
+            if (env is null)
+            {
+                throw lastBootEx ?? new InvalidOperationException("Failed to create WebView2 environment.");
+            }
             LogBoot("webview2.env.ready");
             _webEnv = env;
             _uiDir = uiDir;
@@ -276,6 +297,7 @@ public sealed class StateHub : ApplicationContext
         }
         catch (Exception ex)
         {
+            LogBoot($"boot.fatal: {ex}");
             MessageBox.Show(
                 $"LuminaDesk failed to initialize WebView2:\n{ex.Message}",
                 "LuminaDesk",
@@ -1285,6 +1307,7 @@ public sealed class StateHub : ApplicationContext
                 _desktopForm.SyncDesktopZOrder();
             }
             _shellVisibility.EnforceTaskbarHiddenIfNeeded();
+            _shellVisibility.EnforceDesktopIconsHiddenIfNeeded();
 
             bool occluded = _fullscreenService.IsDesktopOccluded();
             if (occluded != _lastDesktopOccluded)
