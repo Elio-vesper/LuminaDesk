@@ -680,7 +680,7 @@ public sealed class RunningAppsService : IDisposable
                 if (!IsInternalTrayOrMessageWindow(cls, ttl) && (IsWindowVisible(hwnd) || IsCloaked(hwnd)))
                 {
                     var focus = ForceFocusWindow(hwnd);
-                    RequestImmediateRefresh();
+                    if (focus != FocusStepResult.AlreadyFocused) RequestImmediateRefresh();
                     LogActivation($"direct-hwnd 0x{hwnd.ToInt64():X} result={focus} {sw.ElapsedMilliseconds}ms");
                     return focus != FocusStepResult.Failed;
                 }
@@ -712,7 +712,7 @@ public sealed class RunningAppsService : IDisposable
                 if (!isHiddenTray)
                 {
                     var focus = ForceFocusWindow(existingWin);
-                    RequestImmediateRefresh();
+                    if (focus != FocusStepResult.AlreadyFocused) RequestImmediateRefresh();
                     LogActivation($"visible-win {targetKey} result={focus} {sw.ElapsedMilliseconds}ms");
                     return focus != FocusStepResult.Failed;
                 }

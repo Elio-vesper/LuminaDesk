@@ -522,6 +522,6 @@ html, body {
 }
 
 /* Preserve the app-name tooltip; launch feedback stays on the icon and indicator. */
-.dock-item[data-launch-status="pending"] .dock-icon { opacity: .68; }
+.dock-item[data-launch-status="pending"] .dock-dot { background: var(--dock-dot); }
 .dock-item[data-launch-status="unconfirmed"] .dock-dot,
 .dock-item[data-launch-status="timeout"] .dock-dot { opacity: 1; background: #d97706; }

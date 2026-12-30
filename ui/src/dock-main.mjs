@@ -64,26 +64,38 @@ function applyDockTheme(desktopMaterial) {
   }
 }
 
+function dockLaunchKey(path, hwnd) {
+  return String(path || ("hwnd:" + (hwnd || 0))).trim().toLowerCase();
+}
+
+function sameDockItems(previous, next) {
+  const fields = ["name", "targetPath", "exeKey", "iconDataUri", "pinned", "running", "windowId"];
+  return previous.length === next.length &&
+    previous.every((item, idx) => fields.every(field => item[field] === next[idx][field]));
+}
+
 // One user intent per target across the icon, Start sheet, and context menu.
 // Never retry a timed-out RPC: its native operation may already have dispatched.
 export function createDockLaunchController(send, changed, schedule = setTimeout) {
   const status = new Map();
-  const key = (path, hwnd) => String(path || ("hwnd:" + (hwnd || 0))).trim().toLowerCase();
   return {
-    state(path, hwnd) { return status.get(key(path, hwnd)) || ""; },
+    state(path, hwnd) { return status.get(dockLaunchKey(path, hwnd)) || ""; },
     async launch(path, hwnd) {
-      const id = key(path, hwnd);
+      const id = dockLaunchKey(path, hwnd);
       if (status.has(id)) return;
       status.set(id, "pending");
-      changed();
+      changed(id);
       let next;
       try {
         const result = await send("app.activate", { exePath: path || "", windowId: hwnd || null, appUmid: "" });
         next = result === true ? "sent" : result === false ? "unconfirmed" : "timeout";
       } catch { next = "timeout"; }
       status.set(id, next);
-      changed();
-      schedule(() => { status.delete(id); changed(); }, next === "sent" ? 850 : 2400);
+      changed(id);
+      // Switching an existing HWND can respond quickly; leave the longer guard
+      // for a new process whose window may not yet exist.
+      const cooldown = next === "sent" ? (hwnd ? 250 : 850) : 2400;
+      schedule(() => { status.delete(id); changed(id); }, cooldown);
     },
   };
 }
@@ -108,7 +120,33 @@ export async function bootDock() {
 
   let seq = 3000;
   const pending = new Map();
-  const launches = createDockLaunchController(callHost, render);
+  const launches = createDockLaunchController(callHost, syncLaunchStatus);
+  let lastFont, lastMaterial;
+
+  function launchLabels(locale) {
+    return locale.startsWith("zh")
+      ? { pending: "正在打开…", sent: "已发送请求", unconfirmed: "未确认打开，请检查窗口", timeout: "未收到响应，请稍候" }
+      : { pending: "Opening…", sent: "Request sent", unconfirmed: "Open not confirmed; check window", timeout: "No response yet; please wait" };
+  }
+
+  function syncLaunchStatus(id) {
+    // Never replace the Dock DOM on a click/acknowledgment/timeout.
+    // Preserving the actual hovered node also preserves its transform and tooltip.
+    const labels = launchLabels(getLocale());
+    for (const button of rootEl.querySelectorAll('.dock-item[data-act="launch"]')) {
+      const hwnd = button.dataset.win ? Number(button.dataset.win) : null;
+      if (dockLaunchKey(button.dataset.path, hwnd) !== id) continue;
+      const status = launches.state(button.dataset.path, hwnd);
+      button.dataset.launchStatus = status;
+      button.setAttribute("aria-busy", String(status === "pending"));
+      button.setAttribute("aria-description", labels[status] || "");
+    }
+  }
+
+  function configVisualKey(config) {
+    return JSON.stringify([config?.appearance?.uiFont || "", config?.appearance?.desktopMaterial || "transparent",
+      config?.ui?.language || "auto", config?.modules?.showDockStart !== false]);
+  }
   if (window.chrome?.webview) {
     window.chrome.webview.addEventListener("message", (ev) => {
       let msg;
@@ -124,10 +162,13 @@ export async function bootDock() {
         fn(msg.error ? null : msg.result);
       } else if (msg.type === "event") {
         if (msg.event === "config.changed" && msg.payload) {
+          const visualChanged = configVisualKey(state.config) !== configVisualKey(msg.payload);
           state.config = msg.payload;
-          render();
+          if (visualChanged) render();
         } else if (msg.event === "dock.itemsChanged" && Array.isArray(msg.payload)) {
+          const itemsChanged = !sameDockItems(state.items, msg.payload);
           state.items = msg.payload;
+          if (!itemsChanged) return;
           if (state.appMenu) {
             const fresh = state.items.find(
               (it) =>
@@ -143,10 +184,12 @@ export async function bootDock() {
           }
           render();
         } else if (msg.event === "dock.closeStart") {
+          if (!state.startOpen && !state.confirmPower) return;
           state.startOpen = false;
           clearPowerConfirm();
           render();
         } else if (msg.event === "dock.closePopover") {
+          if (!state.startOpen && !state.appMenu && !state.confirmPower) return;
           state.startOpen = false;
           state.appMenu = null;
           clearPowerConfirm();
@@ -284,15 +327,21 @@ export async function bootDock() {
 
   function render() {
     const locale = getLocale();
-    applyGlobalUiFont(state.config?.appearance?.uiFont || "");
-    applyDockTheme(state.config?.appearance?.desktopMaterial || "transparent");
+    const font = state.config?.appearance?.uiFont || "";
+    const material = state.config?.appearance?.desktopMaterial || "transparent";
+    if (font !== lastFont) {
+      applyGlobalUiFont(font);
+      lastFont = font;
+    }
+    if (material !== lastMaterial) {
+      applyDockTheme(material);
+      lastMaterial = material;
+    }
     const showStart = state.config?.modules?.showDockStart !== false;
     const pinned = state.items.filter((i) => i.pinned);
     const runningExtra = state.items.filter((i) => !i.pinned && i.running);
 
-    const labels = locale.startsWith("zh")
-      ? { pending: "正在打开…", sent: "已发送请求", unconfirmed: "未确认打开，请检查窗口", timeout: "未收到响应，请稍候" }
-      : { pending: "Opening…", sent: "Request sent", unconfirmed: "Open not confirmed; check window", timeout: "No response yet; please wait" };
+    const labels = launchLabels(locale);
     const renderBtn = (item) => {
       const status = launches.state(item.targetPath, item.windowId);
       const launchDescription = status ? labels[status] : "";

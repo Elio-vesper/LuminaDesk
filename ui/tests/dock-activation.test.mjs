@@ -39,7 +39,18 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
   const keys = ["window", "document", "navigator"];
   const original = keys.map(k => Object.getOwnPropertyDescriptor(globalThis, k));
   const listeners = new Map(), messages = [];
-  const root = { innerHTML: "", addEventListener(name, fn) { listeners.set(name, fn); } };
+  let html = "", renders = 0;
+  const icon = {
+    dataset: { act: "launch", path: "A.exe", win: "" },
+    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; },
+  };
+  const item = { targetPath: "A.exe", name: "Test", pinned: true };
+  const root = {
+    get innerHTML() { return html; },
+    set innerHTML(value) { html = value; renders++; },
+    querySelectorAll() { return [icon]; },
+    addEventListener(name, fn) { listeners.set(name, fn); },
+  };
   let onMessage;
   const bridge = {
     addEventListener(_name, fn) { onMessage = fn; },
@@ -47,7 +58,7 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
       messages.push(message);
       if (message.cmd === "dock.init") queueMicrotask(() => onMessage({ data: {
         type: "response", id: message.id,
-        result: { osLocale: "en-US", items: [{ targetPath: "A.exe", name: "Test", pinned: true }] },
+        result: { osLocale: "en-US", items: [item] },
       } }));
     },
   };
@@ -59,28 +70,50 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
   try {
     keys.forEach((k, i) => Object.defineProperty(globalThis, k, { configurable: true, value: world[i] }));
     await bootDock();
-    const icon = { dataset: { act: "launch", path: "A.exe", win: "" } };
+    const initialRenders = renders;
     const event = { target: { closest: () => icon } };
-    listeners.get("click")(event);
-    listeners.get("click")(event);
+    for (let i = 0; i < 50; i++) listeners.get("click")(event);
     const requests = messages.filter(m => m.cmd === "app.activate");
     assert.equal(requests.length, 1);
-    assert.match(root.innerHTML, /data-launch-status="pending"/);
+    assert.equal(icon.dataset.launchStatus, "pending");
+    assert.equal(icon.attrs["aria-busy"], "true");
+    assert.equal(renders, initialRenders, "clicks must not replace the Dock DOM");
     assert.match(root.innerHTML, /class="dock-tooltip">Test<\/span>/);
     assert.match(root.innerHTML, /aria-label="Test"/);
     onMessage({ data: { type: "response", id: requests[0].id, result: true } });
     await new Promise(resolve => setImmediate(resolve));
-    assert.match(root.innerHTML, /data-launch-status="sent"/);
+    assert.equal(icon.dataset.launchStatus, "sent");
+    assert.equal(icon.attrs["aria-busy"], "false");
+    assert.equal(renders, initialRenders, "acknowledgment must not replace DOM");
+    for (const event of [
+      { event: "dock.closeStart" },
+      { event: "dock.closePopover" },
+      { event: "dock.itemsChanged", payload: [{ ...item }] },
+      { event: "config.changed", payload: { modules: {}, unused: true } },
+    ]) onMessage({ data: { type: "event", ...event } });
+    assert.equal(renders, initialRenders, "unchanged host events must not replace DOM");
     assert.match(root.innerHTML, /class="dock-tooltip">Test<\/span>/);
     assert.match(root.innerHTML, /aria-label="Test"/);
     assert.doesNotMatch(root.innerHTML, /class="dock-tooltip"[^>]*>Request sent/);
     // Let the actual entry point's brief feedback timer elapse before removing the DOM.
     await new Promise(resolve => setTimeout(resolve, 950));
-    assert.doesNotMatch(root.innerHTML, /data-launch-status="sent"/);
+    assert.equal(icon.dataset.launchStatus, "");
+    assert.equal(renders, initialRenders, "cooldown expiration must not replace DOM");
+    onMessage({ data: { type: "event", event: "dock.itemsChanged", payload: [{ ...item, name: "Updated" }] } });
+    assert.equal(renders, initialRenders + 1, "real item change still updates DOM");
+    assert.match(root.innerHTML, /class="dock-tooltip">Updated<\/span>/);
   } finally {
     keys.forEach((k, i) => {
       if (original[i]) Object.defineProperty(globalThis, k, original[i]);
       else delete globalThis[k];
     });
   }
+});
+
+test("existing-window acknowledgment has a short cooldown but cold launch keeps its guard", async () => {
+  const waits = [];
+  const dock = createDockLaunchController(async () => true, () => {}, (_fn, ms) => waits.push(ms));
+  await dock.launch("existing.exe", 123);
+  await dock.launch("cold.exe", null);
+  assert.deepEqual(waits, [250, 850]);
 });
