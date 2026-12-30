@@ -50,7 +50,6 @@ public sealed class StateHub : ApplicationContext
     private volatile FullscreenState _latestFullscreen = new(false, false);
     private volatile Dictionary<string, IReadOnlyList<DesktopEntryDto>> _cachedDesktopPreviews = new();
     private volatile List<DockItemDto> _latestDockItems = new();
-    private string _lastDockItemsSig = "";
     private bool _dockItemsDirty;
     private int _dockRebuildScheduled;
     private long _dockLastHoverTick;
@@ -67,9 +66,13 @@ public sealed class StateHub : ApplicationContext
     private readonly SemaphoreSlim _startupChanges = new(1, 1);
     private readonly SemaphoreSlim _dockBuildGate = new(1, 1);
     private int _dockRebuildRequested;
+    private long _manualFilmstripRequest;
     private readonly object _saveGate = new();
     private Task _lastSave = Task.CompletedTask;
     private readonly System.Windows.Forms.Timer _healthTimer = new() { Interval = 1_000 };
+
+    public static bool DockItemsEqual(IReadOnlyList<DockItemDto> previous, IReadOnlyList<DockItemDto> next)
+        => previous.Count == next.Count && previous.SequenceEqual(next);
 
     public static string BuildDockItemsSignature(IReadOnlyList<DockItemDto> items)
     {
@@ -263,18 +266,15 @@ public sealed class StateHub : ApplicationContext
             }
         };
 
-        _filmstripService.WatchedFolderChanged += folderPath =>
+        _filmstripService.WatchedPhotosReady += (folderPath, generation, imported) =>
         {
-            var imported = _filmstripService.ScanFolderImages(folderPath);
             if (imported.Count == 0) return;
             RunOnUi(() =>
             {
+                if (_disposing || !_filmstripService.IsCurrentWatch(folderPath, generation)) return;
                 var clone = (JsonObject)_config.DeepClone();
-                int added = FilmstripService.MergePhotosIntoConfig(clone, imported);
-                if (added > 0)
-                {
+                if (FilmstripService.MergePhotosIntoConfig(clone, imported) > 0)
                     SaveAndBroadcastConfig(clone, null);
-                }
             });
         };
 
@@ -501,19 +501,7 @@ public sealed class StateHub : ApplicationContext
             if (!string.IsNullOrWhiteSpace(initialWatchFolder))
             {
                 _filmstripService.ConfigureFolderWatcher(initialWatchFolder);
-                _ = Task.Run(() =>
-                {
-                    var synced = _filmstripService.ScanFolderImages(initialWatchFolder);
-                    if (synced.Count == 0) return;
-                    RunOnUi(() =>
-                    {
-                        var clone = (JsonObject)_config.DeepClone();
-                        if (FilmstripService.MergePhotosIntoConfig(clone, synced) > 0)
-                        {
-                            SaveAndBroadcastConfig(clone, null);
-                        }
-                    });
-                });
+                _filmstripService.QueueInitialScan();
             }
 
             // Defer icon self-healing, startup check, and late Explorer desktop-icon hide retry.
@@ -976,11 +964,14 @@ public sealed class StateHub : ApplicationContext
                     }
                 });
                 if (string.IsNullOrWhiteSpace(folder)) return null;
+                var request = Interlocked.Increment(ref _manualFilmstripRequest);
+                var generation = _filmstripService.WatchGeneration;
                 var imported = await Task.Run(() => _filmstripService.ScanFolderImages(folder));
-                _filmstripService.ConfigureFolderWatcher(folder);
                 int added = 0;
                 RunOnUiSync(() =>
                 {
+                    if (_disposing || request != Volatile.Read(ref _manualFilmstripRequest) ||
+                        generation != _filmstripService.WatchGeneration) return;
                     var clone = (JsonObject)_config.DeepClone();
                     added = FilmstripService.MergePhotosIntoConfig(clone, imported);
                     if (clone["desktop"]?["filmstrip"] is JsonObject fs)
@@ -998,11 +989,14 @@ public sealed class StateHub : ApplicationContext
                 var folder = payload["folder"]?.GetValue<string>()
                     ?? _config["desktop"]?["filmstrip"]?["watchFolder"]?.GetValue<string>();
                 if (string.IsNullOrWhiteSpace(folder)) return new { added = 0 };
+                var request = Interlocked.Increment(ref _manualFilmstripRequest);
+                var generation = _filmstripService.WatchGeneration;
                 var imported = await Task.Run(() => _filmstripService.ScanFolderImages(folder));
-                _filmstripService.ConfigureFolderWatcher(folder);
                 int added = 0;
                 RunOnUiSync(() =>
                 {
+                    if (_disposing || request != Volatile.Read(ref _manualFilmstripRequest) ||
+                        generation != _filmstripService.WatchGeneration) return;
                     var clone = (JsonObject)_config.DeepClone();
                     added = FilmstripService.MergePhotosIntoConfig(clone, imported);
                     if (added > 0) SaveAndBroadcastConfig(clone, null);
@@ -1473,13 +1467,10 @@ public sealed class StateHub : ApplicationContext
             if (items.Count >= 18) break;
         }
 
-        var sig = BuildDockItemsSignature(items);
+        // Immutable records compare all fields, including display name and the icon bytes.
+        // Avoid building a large string for every foreground-window transition.
+        if (!forcePush && DockItemsEqual(_latestDockItems, items)) return;
         _latestDockItems = items;
-        if (!forcePush && sig == _lastDockItemsSig)
-        {
-            return;
-        }
-        _lastDockItemsSig = sig;
 
         RunOnUi(() =>
         {

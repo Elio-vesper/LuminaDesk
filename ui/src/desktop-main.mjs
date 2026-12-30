@@ -134,6 +134,19 @@ function applyDesktopTheme(rootEl, desktopMaterial, transparentInk = "light") {
   }
 }
 
+// Coordinates, labels and card order affect layout, not the source of folder entries.
+export function desktopPreviewKey(f) {
+  return JSON.stringify([f?.id || "", f?.kind || "", f?.path || ""]);
+}
+export function desktopChangedPreviewIds(previous, current) {
+  const oldKeys = new Map(previous.map(f => [f.id, desktopPreviewKey(f)]));
+  return new Set(current.filter(f => oldKeys.get(f.id) !== desktopPreviewKey(f)).map(f => f.id));
+}
+export function desktopLatestNavigation() {
+  let generation = 0;
+  return { begin() { const own = ++generation; return () => own === generation; }, cancel() { generation++; } };
+}
+
 export async function bootDesktopCanvas() {
   const rootEl = document.getElementById("desktop-root");
   const filmRootEl = document.getElementById("filmstrip-root");
@@ -147,7 +160,7 @@ export async function bootDesktopCanvas() {
     isDesktopOccluded: false,
     sessionInteractive: true,
     lastFilmstripSig: "",
-    lastFoldersSig: "",
+
     folderPreviews: {},
     openFolderId: null,
     currentSubPath: null,
@@ -169,6 +182,10 @@ export async function bootDesktopCanvas() {
     toastText: "",
   };
 
+  const navigation = desktopLatestNavigation();
+  const previewVersions = new Map();
+  let lastServerFolders = [];
+  const invalidatedBootPreviewIds = new Set();
   let suppressNextClickUntil = 0;
   let toastTimer = null;
 
@@ -217,10 +234,11 @@ export async function bootDesktopCanvas() {
     if (filmRootEl.dataset.paused === "true" || now - lastPaint < 2) return;
     lastPaint = now;
     const elapsed = motionClock.elapsed(now);
+    const distance = motionClock.distance(now);
     for (const track of tracks) {
       if (!track.halfWidth) track.halfWidth = track.el.scrollWidth / 2;
       if (track.halfWidth > 10) {
-        const x = filmstripOffset(track.halfWidth, track.duration, elapsed, track.direction, track.phase);
+        const x = filmstripOffset(track.halfWidth, track.duration, distance, track.direction, track.phase);
         track.el.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0)`;
       }
     }
@@ -295,7 +313,6 @@ export async function bootDesktopCanvas() {
           e: true,
           s: fsCfg.style || "C",
           a: fsCfg.atmosphere || "default",
-          v: fsCfg.speed || 1,
           z: fsCfg.scale || 1,
           p: (fsCfg.photos || []).map((x) => x?.fileName || x?.url || ""),
         })
@@ -307,13 +324,14 @@ export async function bootDesktopCanvas() {
       stopFilmstripMotion();
       motionClock = createFilmstripMotionClock();
       filmRootEl.dataset.clockDriven = "true";
-      filmRootEl.innerHTML = buildFilmstripLayerHtml(fsCfg, state.filmstripBaseUrl);
+      filmRootEl.innerHTML = buildFilmstripLayerHtml(fsCfg ? { ...fsCfg, speed: 1 } : fsCfg, state.filmstripBaseUrl);
       tracks = Array.from(filmRootEl.querySelectorAll(".film-track")).map((el, idx) => {
         const direction = el.dataset.filmDir === "right" ? "right" : "left";
         return { el, direction, duration: Math.max(12, Number(el.dataset.filmDur) || 70),
           halfWidth: el.scrollWidth / 2, phase: direction === "right" ? 0.5 : idx * 0.03 };
       });
     }
+    motionClock.setRate(performance.now(), fsCfg?.speed);
     if (shouldPause) stopFilmstripMotion();
     else startFilmstripMotion();
   }
@@ -1014,6 +1032,7 @@ export async function bootDesktopCanvas() {
       if (msg.type === "response" && reqMap.has(msg.id)) {
         const entry = reqMap.get(msg.id);
         reqMap.delete(msg.id);
+        clearTimeout(entry.timer);
         entry.resolve(msg.error ? null : msg.result);
       } else if (msg.type === "event") {
         if (msg.event === "fullscreen.changed" && msg.payload) {
@@ -1029,14 +1048,24 @@ export async function bootDesktopCanvas() {
           const bd = document.getElementById("folder-backdrop");
           if (bd) delete bd.dataset.dragging;
         } else if (msg.event === "desktop.previewsReady" && msg.payload && typeof msg.payload === "object") {
-          state.folderPreviews = { ...state.folderPreviews, ...msg.payload };
+          for (const [id, entries] of Object.entries(msg.payload)) {
+            if (!invalidatedBootPreviewIds.has(id) && Array.isArray(entries) &&
+                (state.config?.desktop?.folders || []).some(f => f.id === id)) state.folderPreviews[id] = entries;
+          }
           if (!state.openFolderId && !state.eventModalOpen) render();
         } else if (msg.event === "config.changed" && msg.payload) {
+          const oldFolders = lastServerFolders;
           state.config = msg.payload;
-          const nextSig = JSON.stringify(state.config?.desktop?.folders || []);
-          if (nextSig !== state.lastFoldersSig) {
-            state.lastFoldersSig = nextSig;
-            refreshAllPreviews().then(() => {
+          const folders = state.config?.desktop?.folders || [];
+          lastServerFolders = folders;
+          const changed = desktopChangedPreviewIds(oldFolders, folders);
+          const active = new Set(folders.map(f => f.id));
+          for (const f of oldFolders) if (!active.has(f.id) || changed.has(f.id)) invalidatedBootPreviewIds.add(f.id);
+          for (const id of Object.keys(state.folderPreviews)) {
+            if (!active.has(id) || changed.has(id)) delete state.folderPreviews[id];
+          }
+          if (changed.size) {
+            refreshAllPreviews(changed).then(() => {
               if (!state.openFolderId && !state.eventModalOpen) render();
             });
           } else if (!state.openFolderId && !state.eventModalOpen) {
@@ -1051,30 +1080,38 @@ export async function bootDesktopCanvas() {
     if (!window.chrome?.webview) return Promise.resolve(null);
     const id = reqSeq++;
     return new Promise((resolve) => {
-      reqMap.set(id, { resolve });
-      window.chrome.webview.postMessage({ id, cmd, payload });
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (reqMap.has(id)) {
           reqMap.delete(id);
           resolve(null);
         }
       }, 8000);
+      reqMap.set(id, { resolve, timer });
+      try { window.chrome.webview.postMessage({ id, cmd, payload }); }
+      catch { reqMap.delete(id); clearTimeout(timer); resolve(null); }
     });
   }
 
-  async function refreshAllPreviews() {
+  async function refreshAllPreviews(onlyIds = null) {
     const folders = state.config?.desktop?.folders || [];
-    for (const f of folders) {
+    const requests = folders.filter(f => !onlyIds || onlyIds.has(f.id)).map(f => {
+      const token = Symbol();
+      previewVersions.set(f.id, token);
+      return { f, current: () => previewVersions.get(f.id) === token &&
+        (state.config?.desktop?.folders || []).some(c => desktopPreviewKey(c) === desktopPreviewKey(f)) };
+    });
+    for (const { f, current } of requests) {
+      if (!current()) continue;
       if (f.kind === "directory" && f.path) {
         const list = await sendHost("desktop.listFolder", { path: f.path, limit: 48 });
-        if (Array.isArray(list)) state.folderPreviews[f.id] = list;
+        if (current() && Array.isArray(list)) state.folderPreviews[f.id] = list;
       } else if (f.kind === "smart-folders" || f.kind === "smart-word" || f.kind === "smart-pdf") {
         const subKind = f.kind.replace("smart-", "");
         const list = await sendHost("desktop.listSmartCollection", { kind: subKind, limit: 80 });
-        if (Array.isArray(list)) state.folderPreviews[f.id] = list;
+        if (current() && Array.isArray(list)) state.folderPreviews[f.id] = list;
       } else if (f.kind === "all-apps") {
         const apps = await sendHost("desktop.discoverApps", {});
-        if (Array.isArray(apps)) {
+        if (current() && Array.isArray(apps)) {
           state.installedApps = apps;
           state.folderPreviews[f.id] = apps.map((a) => ({
             name: a.name,
@@ -1088,20 +1125,26 @@ export async function bootDesktopCanvas() {
   }
 
   async function openDirectoryPath(pathStr) {
+    const current = navigation.begin();
     state.currentSubPath = pathStr;
     const list = await sendHost("desktop.listFolder", { path: pathStr, limit: 200 });
+    if (!current()) return;
     state.openEntries = Array.isArray(list) ? list : [];
     render();
   }
 
   async function loadFolderRootEntries(folder) {
+    const current = navigation.begin();
+    state.openEntries = [];
     state.currentSubPath = folder.kind === "directory" ? folder.path : null;
     if (folder.kind === "directory" && folder.path) {
       const list = await sendHost("desktop.listFolder", { path: folder.path, limit: 200 });
+      if (!current()) return false;
       state.openEntries = Array.isArray(list) ? list : [];
     } else if (folder.kind === "smart-folders" || folder.kind === "smart-word" || folder.kind === "smart-pdf") {
       const subKind = folder.kind.replace("smart-", "");
       const list = await sendHost("desktop.listSmartCollection", { kind: subKind, limit: 200 });
+      if (!current()) return false;
       state.openEntries = Array.isArray(list) ? list : [];
       state.folderPreviews[folder.id] = state.openEntries;
     } else if (folder.kind === "all-apps") {
@@ -1110,7 +1153,7 @@ export async function bootDesktopCanvas() {
       if (Array.isArray(cached) && cached.length > 0) {
         state.openEntries = cached;
         sendHost("desktop.discoverApps", {}).then((apps) => {
-          if (!Array.isArray(apps)) return;
+          if (!current() || !Array.isArray(apps)) return;
           state.installedApps = apps;
           const mapped = apps.map((a) => ({
             name: a.name,
@@ -1127,6 +1170,7 @@ export async function bootDesktopCanvas() {
         });
       } else {
         const apps = await sendHost("desktop.discoverApps", {});
+        if (!current()) return false;
         state.installedApps = Array.isArray(apps) ? apps : [];
         state.openEntries = state.installedApps.map((a) => ({
           name: a.name,
@@ -1137,6 +1181,7 @@ export async function bootDesktopCanvas() {
         state.folderPreviews[folder.id] = state.openEntries;
       }
     }
+    return current();
   }
 
   function saveDesktopSection(patch) {
@@ -1145,7 +1190,7 @@ export async function bootDesktopCanvas() {
       ...state.config,
       desktop: { ...(state.config.desktop || {}), ...patch },
     };
-    state.lastFoldersSig = JSON.stringify(state.config.desktop.folders || []);
+
     sendHost("config.save", { config: state.config });
   }
 
@@ -1481,6 +1526,7 @@ export async function bootDesktopCanvas() {
           : formatIsoDate(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
       state.eventDraftTitle = "";
       state.eventModalOpen = true;
+      navigation.cancel();
       state.openFolderId = null;
       syncModalFocus();
       render();
@@ -1527,8 +1573,7 @@ export async function bootDesktopCanvas() {
       state.searchQuery = "";
       state.appPickerOpen = false;
       syncModalFocus();
-      await loadFolderRootEntries(f);
-      render();
+      if (await loadFolderRootEntries(f)) render();
     } else if (act === "enter-subdir") {
       state.searchQuery = "";
       await openDirectoryPath(actEl.dataset.path);
@@ -1537,8 +1582,7 @@ export async function bootDesktopCanvas() {
       if (!folder) return;
       state.searchQuery = "";
       if (folder.kind !== "directory") {
-        await loadFolderRootEntries(folder);
-        render();
+        if (await loadFolderRootEntries(folder)) render();
         return;
       }
       if (!state.currentSubPath) return;
@@ -1549,6 +1593,7 @@ export async function bootDesktopCanvas() {
       const targetPath = actEl.dataset.path;
       const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
       if (folder && (folder.kind === "all-apps" || folder.kind === "fav-apps" || folder.kind === "apps")) {
+        navigation.cancel();
         state.openFolderId = null;
         state.appPickerOpen = false;
         syncModalFocus();
@@ -1595,6 +1640,7 @@ export async function bootDesktopCanvas() {
       saveDesktopSection({ folders });
       render();
     } else if (act === "close-modals") {
+      navigation.cancel();
       state.openFolderId = null;
       state.eventModalOpen = false;
       state.appPickerOpen = false;
@@ -1660,6 +1706,7 @@ export async function bootDesktopCanvas() {
         return;
       }
       if (state.openFolderId || state.eventModalOpen) {
+        navigation.cancel();
         state.openFolderId = null;
         state.eventModalOpen = false;
         state.appPickerOpen = false;
@@ -1706,11 +1753,12 @@ export async function bootDesktopCanvas() {
   if (init) {
     state.osLocale = init.osLocale || state.osLocale;
     state.config = init.config;
+    lastServerFolders = state.config?.desktop?.folders || [];
     if (init.filmstripBaseUrl) state.filmstripBaseUrl = init.filmstripBaseUrl;
     if (init.fullscreen) state.isFullscreen = Boolean(init.fullscreen.isFullscreen);
     if (typeof init.desktopOccluded === "boolean") state.isDesktopOccluded = init.desktopOccluded;
     if (typeof init.sessionInteractive === "boolean") state.sessionInteractive = init.sessionInteractive;
-    state.lastFoldersSig = JSON.stringify(state.config?.desktop?.folders || []);
+
     if (init.folderPreviews) state.folderPreviews = init.folderPreviews;
   }
   render();

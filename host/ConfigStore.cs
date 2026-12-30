@@ -19,21 +19,34 @@ public sealed class ConfigStore
 
     public string ConfigPath => _configPath;
 
+    // Missing is a valid first run. Access-denied and transient I/O errors are *not*
+    // corrupted JSON: surface them rather than silently replacing the user's settings.
+    private static string? ReadIfPresent(string path)
+    {
+        try { return File.ReadAllText(path, Encoding.UTF8); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    private static JsonObject? ParseObject(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        try { return JsonNode.Parse(raw) as JsonObject; }
+        catch (JsonException) { return null; }
+    }
+
     public JsonNode? LoadOrNull()
     {
         lock (_gate)
         {
-            if (!File.Exists(_configPath)) return null;
-            try
-            {
-                var raw = File.ReadAllText(_configPath, Encoding.UTF8);
-                if (string.IsNullOrWhiteSpace(raw)) return null;
-                return JsonNode.Parse(raw);
-            }
-            catch
-            {
-                return null;
-            }
+            var primary = ReadIfPresent(_configPath);
+            var parsed = ParseObject(primary);
+            if (parsed is not null) return parsed;
+            var backup = ReadIfPresent(_configPath + ".bak");
+            var recovered = ParseObject(backup);
+            if (recovered is null) return null;
+            WriteValidated(backup!, primary, oldValid: false);
+            return recovered;
         }
     }
 
@@ -273,16 +286,33 @@ public sealed class ConfigStore
 
     public void SaveAtomic(string json)
     {
+        if (ParseObject(json) is null) throw new JsonException("Expected a JSON object for configuration.");
         lock (_gate)
         {
-            var dir = Path.GetDirectoryName(_configPath);
-            if (!string.IsNullOrEmpty(dir))
+            var old = ReadIfPresent(_configPath);
+            WriteValidated(json, old, ParseObject(old) is not null);
+        }
+    }
+
+    private void WriteValidated(string json, string? previous, bool oldValid)
+    {
+        var dir = Path.GetDirectoryName(_configPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        var tmp = _configPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(tmp, json, Encoding.UTF8);
+            if (previous is null) File.Move(tmp, _configPath);
+            else
             {
-                Directory.CreateDirectory(dir);
+                var preserve = oldValid ? _configPath + ".bak"
+                    : _configPath + ".corrupt-" + Guid.NewGuid().ToString("N");
+                File.Replace(tmp, _configPath, preserve);
             }
-            var tmpPath = _configPath + ".tmp";
-            File.WriteAllText(tmpPath, json, Encoding.UTF8);
-            File.Move(tmpPath, _configPath, overwrite: true);
+        }
+        finally
+        {
+            try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 

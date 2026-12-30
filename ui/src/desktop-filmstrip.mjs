@@ -295,17 +295,31 @@ function buildFilmAtmosphereHtml(atmosphere, style, urls) {
 // Ordinary occlusion changes only what the OS presents, not the animation clock.
 // A monotonic active-time clock advances even when the browser skips frames.
 export function createFilmstripMotionClock() {
-  let accumulated = 0;
+  let accumulated = 0, distance = 0, rate = 1;
   let startedAt = null;
+  const delta = (now) => startedAt === null ? 0 : Math.max(0, now - startedAt);
+  const settle = (now) => {
+    const dt = delta(now);
+    accumulated += dt;
+    distance += dt * rate;
+  };
   return {
     setRunning(now, running) {
       if (running && startedAt === null) startedAt = now;
       else if (!running && startedAt !== null) {
-        accumulated += Math.max(0, now - startedAt);
+        settle(now);
         startedAt = null;
       }
     },
-    elapsed(now) { return accumulated + (startedAt === null ? 0 : Math.max(0, now - startedAt)); },
+    setRate(now, speed) {
+      const next = Math.max(0.3, Math.min(2.5, Number(speed) || 1));
+      if (rate === next) return;
+      settle(now);
+      if (startedAt !== null) startedAt = now;
+      rate = next;
+    },
+    elapsed(now) { return accumulated + delta(now); },
+    distance(now) { return distance + delta(now) * rate; },
   };
 }
 
