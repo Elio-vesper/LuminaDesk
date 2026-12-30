@@ -1,8 +1,19 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
 namespace LuminaDesk.Services;
+
+public enum FocusStepResult
+{
+    Failed = 0,
+    AlreadyFocused = 1,
+    DirectForeground = 2,
+    SwitchToWindow = 3,
+    AttachedThread = 4,
+    AltCtrlTap = 5,
+}
 
 public sealed record WindowAppDto(
     long WindowId,
@@ -45,16 +56,74 @@ public sealed class RunningAppsService : IDisposable
 
     private readonly Func<HashSet<IntPtr>> _ownHwndsProvider;
     private readonly System.Threading.Timer _pollTimer;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _pidPathCache = new();
+    private readonly ConcurrentDictionary<int, string> _pidPathCache = new();
     private string _lastSig = "";
+    private int _sessionInteractive = 1;
+    private int _pollInFlight;
     private bool _disposed;
+
+    // Single persistent STA worker queue for ShellExecuteEx and COM .lnk resolution
+    // (mirrors Seelen UI's dedicated single-thread shell queue: zero per-click thread churn,
+    // zero MTA COM deadlocks, zero UI thread blocking).
+    private static readonly BlockingCollection<Action> StaShellQueue = new();
+    private static readonly Thread StaShellWorker = StartStaShellWorker();
+
+    private static Thread StartStaShellWorker()
+    {
+        var t = new Thread(() =>
+        {
+            foreach (var work in StaShellQueue.GetConsumingEnumerable())
+            {
+                try { work(); } catch { }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "LuminaDesk-StaShellQueue",
+        };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return t;
+    }
 
     public event Action<RunningAppsSnapshot>? Changed;
 
     public RunningAppsService(Func<HashSet<IntPtr>> ownHwndsProvider)
     {
         _ownHwndsProvider = ownHwndsProvider;
-        _pollTimer = new System.Threading.Timer(_ => PollAndEmit(), null, 3500, 4000);
+        // Relaxed 15s safety reconciliation poll; real-time <160ms updates are pushed by WinEventHookService.
+        _pollTimer = new System.Threading.Timer(_ => PollAndEmit(), null, 3500, 15_000);
+    }
+
+    public void SetSessionInteractive(bool interactive)
+    {
+        Volatile.Write(ref _sessionInteractive, interactive ? 1 : 0);
+    }
+
+    public void NotifyExternalEvent()
+    {
+        if (_disposed || Volatile.Read(ref _sessionInteractive) == 0) return;
+        PollAndEmit();
+    }
+
+    public static bool ShouldFilterWindowByShellState(bool isTaskbarTabDeleted, bool isHung)
+    {
+        return isTaskbarTabDeleted || isHung;
+    }
+
+    public static FocusStepResult SelectFocusOutcome(
+        bool alreadyFg,
+        bool directFg,
+        bool switchFg,
+        bool attachFg,
+        bool altCtrlFg)
+    {
+        if (alreadyFg) return FocusStepResult.AlreadyFocused;
+        if (directFg) return FocusStepResult.DirectForeground;
+        if (switchFg) return FocusStepResult.SwitchToWindow;
+        if (attachFg) return FocusStepResult.AttachedThread;
+        if (altCtrlFg) return FocusStepResult.AltCtrlTap;
+        return FocusStepResult.Failed;
     }
 
     public static bool IsSingleInstanceTrayWakeExe(string? exeKey)
@@ -110,6 +179,7 @@ public sealed class RunningAppsService : IDisposable
             }
 
             if (isTool || hasUnflaggedOwner || string.IsNullOrWhiteSpace(title)) return true;
+            if (ShouldFilterWindowByShellState(IsTaskbarTabDeleted(hwnd), IsHungAppWindow(hwnd))) return true;
 
             windowExeKeys.Add(exeKey);
             var friendly = GetFriendlyExeName(exePath, title);
@@ -182,7 +252,8 @@ public sealed class RunningAppsService : IDisposable
 
     private void PollAndEmit()
     {
-        if (_disposed) return;
+        if (_disposed || Volatile.Read(ref _sessionInteractive) == 0) return;
+        if (Interlocked.Exchange(ref _pollInFlight, 1) != 0) return;
         try
         {
             var snap = CaptureSnapshot();
@@ -194,6 +265,10 @@ public sealed class RunningAppsService : IDisposable
         catch
         {
             // Keep polling resilient.
+        }
+        finally
+        {
+            Volatile.Write(ref _pollInFlight, 0);
         }
     }
 
@@ -521,9 +596,10 @@ public sealed class RunningAppsService : IDisposable
 
     private static bool StartProcessOnSta(ProcessStartInfo psi)
     {
+        _ = StaShellWorker;
         bool ok = false;
         using var done = new ManualResetEventSlim(false);
-        var thread = new Thread(() =>
+        StaShellQueue.Add(() =>
         {
             try
             {
@@ -538,22 +614,17 @@ public sealed class RunningAppsService : IDisposable
             {
                 done.Set();
             }
-        })
-        {
-            IsBackground = true,
-            Name = "LuminaDesk-StaLauncher",
-        };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
+        });
         done.Wait(2500);
         return ok;
     }
 
     private static string ResolveShortcutTargetOnSta(string lnkPath)
     {
+        _ = StaShellWorker;
         string target = "";
         using var done = new ManualResetEventSlim(false);
-        var thread = new Thread(() =>
+        StaShellQueue.Add(() =>
         {
             try
             {
@@ -565,13 +636,7 @@ public sealed class RunningAppsService : IDisposable
             }
             catch { }
             finally { done.Set(); }
-        })
-        {
-            IsBackground = true,
-            Name = "LuminaDesk-LnkResolver",
-        };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
+        });
         done.Wait(1500);
         return target;
     }
@@ -844,6 +909,7 @@ public sealed class RunningAppsService : IDisposable
             var title = GetWindowTitle(hwnd);
             if (isTool || hasUnflaggedOwner || string.IsNullOrWhiteSpace(title)) return true;
             if (IsInternalTrayOrMessageWindow(cls, title)) return true;
+            if (IsTaskbarTabDeleted(hwnd)) return true;
 
             bool visible = IsWindowVisible(hwnd);
             bool cloaked = IsCloaked(hwnd);
@@ -895,14 +961,66 @@ public sealed class RunningAppsService : IDisposable
         SetForegroundWindow(hwnd);
     }
 
-    /// <summary>
-    /// Non-blocking cross-process focus helper: uses Windows' official SwitchToThisWindow +
-    /// AllowSetForegroundWindow (ZERO AttachThreadInput, ZERO synthetic Alt/Right-Alt keybd_event!)
-    /// so activating Qt/Electron/Win32 apps can NEVER deadlock or trigger stuck Alt menu traps.
-    /// </summary>
-    public static void ForceFocusWindow(IntPtr hwnd)
+    private static bool WaitUntilForeground(IntPtr target, int maxRetriesMs)
     {
-        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return;
+        for (int i = 0; i < maxRetriesMs; i++)
+        {
+            if (GetForegroundWindow() == target) return true;
+            Thread.Sleep(1);
+        }
+        return GetForegroundWindow() == target;
+    }
+
+    /// <summary>
+    /// Sends an atomic Alt tap immediately followed by a Ctrl tap via SendInput (Seelen UI's
+    /// simulate_alt_tap technique): satisfies Windows' foreground input check while the trailing
+    /// Ctrl prevents lone-Alt from triggering the target window's SC_KEYMENU menu-bar trap.
+    /// </summary>
+    private static void SendAltCtrlFocusUnlock()
+    {
+        var inputs = new INPUT[]
+        {
+            MakeKeyInput(VK_MENU, keyUp: false),
+            MakeKeyInput(VK_MENU, keyUp: true),
+            MakeKeyInput(VK_CONTROL, keyUp: false),
+            MakeKeyInput(VK_CONTROL, keyUp: true),
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    private static INPUT MakeKeyInput(ushort vk, bool keyUp)
+    {
+        return new INPUT
+        {
+            type = INPUT_KEYBOARD,
+            U = new InputUnion
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = vk,
+                    wScan = 0,
+                    dwFlags = keyUp ? KEYEVENTF_KEYUP : 0u,
+                    time = 0,
+                    dwExtraInfo = UIntPtr.Zero,
+                },
+            },
+        };
+    }
+
+    /// <summary>
+    /// Seelen-UI-inspired progressive foreground escalation ladder:
+    /// Never trusts SetForegroundWindow's return value blindly — verifies real OS foreground via
+    /// GetForegroundWindow(), checks IsHungAppWindow before any queue attach, and only uses atomic
+    /// Alt+Ctrl SendInput (never lone Alt!) as the true final fallback.
+    /// </summary>
+    public static FocusStepResult ForceFocusWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return FocusStepResult.Failed;
+
+        if (GetForegroundWindow() == hwnd && !IsIconic(hwnd))
+        {
+            return FocusStepResult.AlreadyFocused;
+        }
 
         GetWindowThreadProcessId(hwnd, out var targetPid);
         var curPid = (uint)Environment.ProcessId;
@@ -912,12 +1030,13 @@ public sealed class RunningAppsService : IDisposable
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
             else ShowWindow(hwnd, SW_SHOW);
             BringWindowToTop(hwnd);
-            if (!SetForegroundWindow(hwnd))
+            if (SetForegroundWindow(hwnd) && WaitUntilForeground(hwnd, 6))
             {
-                SwitchToThisWindow(hwnd, true);
-                SetForegroundWindow(hwnd);
+                return FocusStepResult.DirectForeground;
             }
-            return;
+            SwitchToThisWindow(hwnd, true);
+            SetForegroundWindow(hwnd);
+            return WaitUntilForeground(hwnd, 8) ? FocusStepResult.SwitchToWindow : FocusStepResult.Failed;
         }
 
         if (targetPid != 0)
@@ -925,10 +1044,55 @@ public sealed class RunningAppsService : IDisposable
             AllowSetForegroundWindow(targetPid);
         }
 
-        // Native OS Alt+Tab / Taskbar switcher: cleanly restores minimized windows and transfers focus
-        // without thread attachment or synthetic Alt key injection.
+        // Step 1: Direct foreground (succeeds immediately when LuminaDesk owns foreground, e.g. Island drawer)
+        if (!IsIconic(hwnd) && SetForegroundWindow(hwnd) && WaitUntilForeground(hwnd, 6))
+        {
+            return FocusStepResult.DirectForeground;
+        }
+
+        // Step 2: Native OS Alt+Tab / Taskbar switcher (cleanly unminimizes + focuses without attach or input)
         SwitchToThisWindow(hwnd, true);
         SetForegroundWindow(hwnd);
+        if (WaitUntilForeground(hwnd, 10))
+        {
+            return FocusStepResult.SwitchToWindow;
+        }
+
+        // Step 3: Brief foreground-thread queue attach ONLY when neither foreground nor target is hung
+        var fg = GetForegroundWindow();
+        if (fg != IntPtr.Zero && !IsHungAppWindow(fg) && !IsHungAppWindow(hwnd))
+        {
+            uint fgTid = GetWindowThreadProcessId(fg, out _);
+            uint curTid = GetCurrentThreadId();
+            if (fgTid != 0 && fgTid != curTid)
+            {
+                bool attached = AttachThreadInput(curTid, fgTid, true);
+                try
+                {
+                    BringWindowToTop(hwnd);
+                    SetForegroundWindow(hwnd);
+                }
+                finally
+                {
+                    if (attached) AttachThreadInput(curTid, fgTid, false);
+                }
+                if (WaitUntilForeground(hwnd, 10))
+                {
+                    return FocusStepResult.AttachedThread;
+                }
+            }
+        }
+
+        // Step 4 (true last resort): Atomic Alt+Ctrl tap unlocks foreground without triggering menu-bar mode
+        SendAltCtrlFocusUnlock();
+        if (targetPid != 0) AllowSetForegroundWindow(targetPid);
+        SetForegroundWindow(hwnd);
+        return WaitUntilForeground(hwnd, 10) ? FocusStepResult.AltCtrlTap : FocusStepResult.Failed;
+    }
+
+    private static bool IsTaskbarTabDeleted(IntPtr hwnd)
+    {
+        return GetProp(hwnd, "ITaskList_Deleted") != IntPtr.Zero;
     }
 
     public static string TryGetProcessPath(int pid)
@@ -1015,6 +1179,42 @@ public sealed class RunningAppsService : IDisposable
     private const int SC_RESTORE = 0xF120;
     private const int DWMWA_CLOAKED = 14;
     private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const uint INPUT_KEYBOARD = 1;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const ushort VK_CONTROL = 0x11;
+    private const ushort VK_MENU = 0x12;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT
+    {
+        public uint type;
+        public InputUnion U;
+    }
+
+    [StructLayout(LayoutKind.Explicit)]
+    private struct InputUnion
+    {
+        [FieldOffset(0)] public MOUSEINPUT mi;
+        [FieldOffset(0)] public KEYBDINPUT ki;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT
+    {
+        public int dx, dy;
+        public uint mouseData, dwFlags, time;
+        public UIntPtr dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct KEYBDINPUT
+    {
+        public ushort wVk;
+        public ushort wScan;
+        public uint dwFlags;
+        public uint time;
+        public UIntPtr dwExtraInfo;
+    }
 
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
@@ -1033,6 +1233,12 @@ public sealed class RunningAppsService : IDisposable
     [DllImport("user32.dll")] private static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint dwProcessId);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hWnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr hWnd, string lpString);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+    [DllImport("user32.dll")] private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr hProcess, int dwFlags, StringBuilder lpExeName, ref int lpdwSize);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr hObject);

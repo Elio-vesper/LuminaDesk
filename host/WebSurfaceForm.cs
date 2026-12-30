@@ -15,8 +15,54 @@ public abstract class WebSurfaceForm : Form
 
     protected readonly WebView2 WebView;
     private bool _webReady;
+    private long _lastActivityTick = Environment.TickCount64;
+    private long _lastMemoryReclaimTick;
     private readonly List<string> _queuedEvents = new();
     private Func<WebSurfaceForm, string, JsonObject, Task<object?>>? _rpcHandler;
+
+    public static bool ShouldReclaimWebViewMemory(bool webReady, bool isFocused, long idleMs, long minIdleMs)
+    {
+        return webReady && !isFocused && idleMs >= minIdleMs;
+    }
+
+    protected void MarkSurfaceActive()
+    {
+        _lastActivityTick = Environment.TickCount64;
+    }
+
+    /// <summary>
+    /// Prompts WebView2's V8/Blink renderer to release unused pages back to Windows via the
+    /// official Chromium DevTools Protocol Memory.simulatePressureNotification hook (same strategy
+    /// used by Seelen UI). Skips focused surfaces so active user input is never interrupted.
+    /// </summary>
+    public async Task<bool> ReclaimIdleMemoryAsync(bool force = false, long minIdleMs = 60_000)
+    {
+        if (IsDisposed || !IsHandleCreated) return false;
+        long now = Environment.TickCount64;
+        bool isFocused = ContainsFocus || GetForegroundWindow() == Handle;
+        if (!force && !ShouldReclaimWebViewMemory(_webReady, isFocused, now - _lastActivityTick, minIdleMs))
+        {
+            return false;
+        }
+        if (!force && now - _lastMemoryReclaimTick < minIdleMs)
+        {
+            return false;
+        }
+        if (!_webReady || WebView.CoreWebView2 is null) return false;
+
+        _lastMemoryReclaimTick = now;
+        try
+        {
+            await WebView.CoreWebView2.CallDevToolsProtocolMethodAsync(
+                "Memory.simulatePressureNotification",
+                "{\"level\":\"critical\"}");
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     protected WebSurfaceForm()
     {
@@ -49,6 +95,7 @@ public abstract class WebSurfaceForm : Form
         {
             BackdropController.ExtendTransparentFrame(Handle);
         }
+        DisableSystemTransitions(Handle);
 
         await WebView.EnsureCoreWebView2Async(env);
         var core = WebView.CoreWebView2;
@@ -84,6 +131,7 @@ public abstract class WebSurfaceForm : Form
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (_rpcHandler is null) return;
+        MarkSurfaceActive();
         try
         {
             var node = JsonNode.Parse(e.WebMessageAsJson) as JsonObject;
@@ -150,4 +198,23 @@ public abstract class WebSurfaceForm : Form
         if (IsDisposed || WebView.CoreWebView2 is null) return Task.FromResult<string?>(null);
         return WebView.CoreWebView2.ExecuteScriptAsync(script)!;
     }
+
+    private static void DisableSystemTransitions(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            int disable = 1;
+            DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref disable, sizeof(int));
+        }
+        catch { }
+    }
+
+    private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 }

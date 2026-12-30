@@ -60,12 +60,15 @@ public static class StartupManager
         }
     }
 
-    public static string BuildFastLogonTaskXml(string exePath, string userId)
+    public static string BuildFastLogonTaskXml(string exePath, string userId, bool elevated = false, bool useWatchdog = true)
     {
         var escapedExe = SecurityElement.Escape(exePath) ?? exePath;
         var workDir = Path.GetDirectoryName(exePath) ?? "";
         var escapedDir = SecurityElement.Escape(workDir) ?? workDir;
         var escapedUser = SecurityElement.Escape(userId) ?? userId;
+        var runLevel = elevated ? "HighestAvailable" : "LeastPrivilege";
+        var priority = elevated ? 2 : 4;
+        var argsTag = useWatchdog ? "\n                  <Arguments>--watchdog</Arguments>" : "";
 
         return $"""
             <?xml version="1.0" encoding="UTF-16"?>
@@ -84,7 +87,7 @@ public static class StartupManager
                 <Principal id="Author">
                   <UserId>{escapedUser}</UserId>
                   <LogonType>InteractiveToken</LogonType>
-                  <RunLevel>LeastPrivilege</RunLevel>
+                  <RunLevel>{runLevel}</RunLevel>
                 </Principal>
               </Principals>
               <Settings>
@@ -108,11 +111,11 @@ public static class StartupManager
                 <RunOnlyIfIdle>false</RunOnlyIfIdle>
                 <WakeToRun>false</WakeToRun>
                 <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-                <Priority>4</Priority>
+                <Priority>{priority}</Priority>
               </Settings>
               <Actions Context="Author">
                 <Exec>
-                  <Command>"{escapedExe}"</Command>
+                  <Command>"{escapedExe}"</Command>{argsTag}
                   <WorkingDirectory>{escapedDir}</WorkingDirectory>
                 </Exec>
               </Actions>
@@ -153,6 +156,7 @@ public static class StartupManager
             if (sc is null) return;
             var scType = sc.GetType();
             scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, sc, new object[] { exePath });
+            scType.InvokeMember("Arguments", BindingFlags.SetProperty, null, sc, new object[] { "--watchdog" });
             scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, sc, new object[] { Path.GetDirectoryName(exePath) ?? "" });
             scType.InvokeMember("Description", BindingFlags.SetProperty, null, sc, new object[] { "LuminaDesk Desktop Suite" });
             scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, sc, null);
@@ -252,7 +256,7 @@ public static class StartupManager
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: true)
                 ?? Registry.CurrentUser.CreateSubKey(RunKeyPath, writable: true);
-            key?.SetValue(ValueName, $"\"{exePath}\"");
+            key?.SetValue(ValueName, $"\"{exePath}\" --watchdog");
         }
         catch { }
     }

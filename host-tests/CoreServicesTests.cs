@@ -242,6 +242,68 @@ public class CoreServicesTests
     }
 
     [Fact]
+    public void WinEventHookService_ClassifiesOsEventsAndShortCircuitsWhenSessionLocked()
+    {
+        // Non-interactive (locked screen) must short-circuit immediately to None
+        Assert.Equal(WindowHookSignal.None, WinEventHookService.ClassifyWinEvent(0x0003, 0, isInteractive: false));
+        // Non-window objects (child controls, caret, etc.) must be ignored
+        Assert.Equal(WindowHookSignal.None, WinEventHookService.ClassifyWinEvent(0x8000, -8, isInteractive: true));
+        // Foreground switch
+        Assert.Equal(WindowHookSignal.ForegroundChanged, WinEventHookService.ClassifyWinEvent(0x0003, 0, isInteractive: true));
+        // Window created / destroyed / shown / hidden / minimize transitions
+        Assert.Equal(WindowHookSignal.WindowLifecycleChanged, WinEventHookService.ClassifyWinEvent(0x8000, 0, isInteractive: true));
+        Assert.Equal(WindowHookSignal.WindowLifecycleChanged, WinEventHookService.ClassifyWinEvent(0x8001, 0, isInteractive: true));
+        Assert.Equal(WindowHookSignal.WindowLifecycleChanged, WinEventHookService.ClassifyWinEvent(0x0016, 0, isInteractive: true));
+        Assert.Equal(WindowHookSignal.WindowLifecycleChanged, WinEventHookService.ClassifyWinEvent(0x0017, 0, isInteractive: true));
+        // Title change & move/resize end
+        Assert.Equal(WindowHookSignal.TitleOrRectChanged, WinEventHookService.ClassifyWinEvent(0x800C, 0, isInteractive: true));
+        Assert.Equal(WindowHookSignal.TitleOrRectChanged, WinEventHookService.ClassifyWinEvent(0x000B, 0, isInteractive: true));
+    }
+
+    [Fact]
+    public void WebSurfaceForm_ReclaimsMemoryOnlyWhenReadyUnfocusedAndIdle()
+    {
+        Assert.True(WebSurfaceForm.ShouldReclaimWebViewMemory(webReady: true, isFocused: false, idleMs: 65_000, minIdleMs: 60_000));
+        Assert.False(WebSurfaceForm.ShouldReclaimWebViewMemory(webReady: false, isFocused: false, idleMs: 90_000, minIdleMs: 60_000));
+        Assert.False(WebSurfaceForm.ShouldReclaimWebViewMemory(webReady: true, isFocused: true, idleMs: 90_000, minIdleMs: 60_000));
+        Assert.False(WebSurfaceForm.ShouldReclaimWebViewMemory(webReady: true, isFocused: false, idleMs: 10_000, minIdleMs: 60_000));
+    }
+
+    [Fact]
+    public void RunningAppsService_FiltersDeletedTaskbarTabsAndComputesFocusLadderStrategy()
+    {
+        Assert.True(RunningAppsService.ShouldFilterWindowByShellState(isTaskbarTabDeleted: true, isHung: false));
+        Assert.False(RunningAppsService.ShouldFilterWindowByShellState(isTaskbarTabDeleted: false, isHung: false));
+        Assert.True(RunningAppsService.ShouldFilterWindowByShellState(isTaskbarTabDeleted: false, isHung: true));
+
+        Assert.Equal(FocusStepResult.AlreadyFocused, RunningAppsService.SelectFocusOutcome(alreadyFg: true, directFg: false, switchFg: false, attachFg: false, altCtrlFg: false));
+        Assert.Equal(FocusStepResult.DirectForeground, RunningAppsService.SelectFocusOutcome(alreadyFg: false, directFg: true, switchFg: false, attachFg: false, altCtrlFg: false));
+        Assert.Equal(FocusStepResult.SwitchToWindow, RunningAppsService.SelectFocusOutcome(alreadyFg: false, directFg: false, switchFg: true, attachFg: false, altCtrlFg: false));
+        Assert.Equal(FocusStepResult.AttachedThread, RunningAppsService.SelectFocusOutcome(alreadyFg: false, directFg: false, switchFg: false, attachFg: true, altCtrlFg: false));
+        Assert.Equal(FocusStepResult.AltCtrlTap, RunningAppsService.SelectFocusOutcome(alreadyFg: false, directFg: false, switchFg: false, attachFg: false, altCtrlFg: true));
+        Assert.Equal(FocusStepResult.Failed, RunningAppsService.SelectFocusOutcome(alreadyFg: false, directFg: false, switchFg: false, attachFg: false, altCtrlFg: false));
+    }
+
+    [Fact]
+    public void WatchdogSupervisor_RestartsOnlyUnexpectedCrashesWithRateLimitAndBuildsElevatedXml()
+    {
+        // Clean exit (code 0) must NOT restart
+        Assert.False(WatchdogSupervisor.ShouldRestartAfterExit(exitCode: 0, recentCrashTimestampsMs: Array.Empty<long>(), nowMs: 10_000, maxRapidRestarts: 3, windowMs: 60_000));
+        // Unexpected crash within rate limit MUST restart
+        Assert.True(WatchdogSupervisor.ShouldRestartAfterExit(exitCode: -1073741819, recentCrashTimestampsMs: new[] { 5_000L, 8_000L }, nowMs: 10_000, maxRapidRestarts: 3, windowMs: 60_000));
+        // Crash loop (3 crashes within 60s) must stop restarting to protect user session
+        Assert.False(WatchdogSupervisor.ShouldRestartAfterExit(exitCode: 1, recentCrashTimestampsMs: new[] { 2_000L, 5_000L, 8_000L }, nowMs: 10_000, maxRapidRestarts: 3, windowMs: 60_000));
+        // Old crashes outside the 60s window do not block recovery
+        Assert.True(WatchdogSupervisor.ShouldRestartAfterExit(exitCode: 1, recentCrashTimestampsMs: new[] { 1_000L, 2_000L, 3_000L }, nowMs: 90_000, maxRapidRestarts: 3, windowMs: 60_000));
+
+        var elevXml = StartupManager.BuildFastLogonTaskXml(@"D:\Apps\LuminaDesk\LuminaDesk.exe", @"PC\User", elevated: true, useWatchdog: true);
+        Assert.Contains("<RunLevel>HighestAvailable</RunLevel>", elevXml);
+        Assert.Contains("<Priority>2</Priority>", elevXml);
+        Assert.Contains("<Arguments>--watchdog</Arguments>", elevXml);
+        Assert.Contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>", elevXml);
+    }
+
+    [Fact]
     public void DockForm_HitTestDockItemIndexResolvesPinnedAndRunningSlotsAccurately()
     {
         var bounds = new System.Drawing.Rectangle(600, 952, 600, 128);

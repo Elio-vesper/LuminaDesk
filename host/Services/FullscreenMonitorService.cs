@@ -19,6 +19,7 @@ public sealed class FullscreenMonitorService : IDisposable
     private readonly Func<HashSet<IntPtr>> _ownHwndsProvider;
     private readonly System.Threading.Timer _timer;
     private FullscreenState _last = new(false, false);
+    private int _sessionInteractive = 1;
     private bool _disposed;
 
     public event Action<FullscreenState>? Changed;
@@ -26,7 +27,19 @@ public sealed class FullscreenMonitorService : IDisposable
     public FullscreenMonitorService(Func<HashSet<IntPtr>> ownHwndsProvider)
     {
         _ownHwndsProvider = ownHwndsProvider;
-        _timer = new System.Threading.Timer(_ => Poll(), null, 500, 500);
+        // Relaxed 3s safety reconciliation poll; real-time <60ms updates are driven by WinEventHookService.
+        _timer = new System.Threading.Timer(_ => Poll(), null, 800, 3000);
+    }
+
+    public void SetSessionInteractive(bool interactive)
+    {
+        Volatile.Write(ref _sessionInteractive, interactive ? 1 : 0);
+    }
+
+    public void NotifyExternalEvent()
+    {
+        if (_disposed || Volatile.Read(ref _sessionInteractive) == 0) return;
+        Poll();
     }
 
     public FullscreenState QueryNow()
@@ -105,7 +118,7 @@ public sealed class FullscreenMonitorService : IDisposable
 
     private void Poll()
     {
-        if (_disposed) return;
+        if (_disposed || Volatile.Read(ref _sessionInteractive) == 0) return;
         try
         {
             var next = QueryNow();

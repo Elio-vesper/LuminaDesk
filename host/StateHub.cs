@@ -24,6 +24,7 @@ public sealed class StateHub : ApplicationContext
     private readonly NotificationWatcherService _notificationWatcher;
     private readonly RunningAppsService _runningAppsService;
     private readonly FullscreenMonitorService _fullscreenService;
+    private readonly WinEventHookService _winEventHook;
     private readonly MediaSessionService _mediaService;
     private readonly ConnectivityStatusService _connectivityService;
     private readonly ShellVisibilityService _shellVisibility;
@@ -35,6 +36,7 @@ public sealed class StateHub : ApplicationContext
     private readonly TrayController _trayController;
 
     private readonly System.Windows.Forms.Timer _edgeHoverTimer;
+    private readonly System.Windows.Forms.Timer _idleMemoryTimer;
     private readonly System.Diagnostics.Stopwatch _bootSw = System.Diagnostics.Stopwatch.StartNew();
     private readonly string _osLocale;
     private readonly string _previewsCachePath;
@@ -98,6 +100,7 @@ public sealed class StateHub : ApplicationContext
         _notificationWatcher = new NotificationWatcherService();
         _runningAppsService = new RunningAppsService(ownHwnds);
         _fullscreenService = new FullscreenMonitorService(ownHwnds);
+        _winEventHook = new WinEventHookService();
         _mediaService = new MediaSessionService();
         _connectivityService = new ConnectivityStatusService();
         _cachedDesktopPreviews = LoadPreviewsCache();
@@ -123,6 +126,9 @@ public sealed class StateHub : ApplicationContext
 
         _edgeHoverTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _edgeHoverTimer.Tick += (_, _) => TickAutoHideEdges();
+
+        _idleMemoryTimer = new System.Windows.Forms.Timer { Interval = 90_000 };
+        _idleMemoryTimer.Tick += (_, _) => _ = ReclaimIdleSurfaceMemoryAsync(force: false);
 
         WireEvents();
         LogBoot("ctor.done");
@@ -228,13 +234,70 @@ public sealed class StateHub : ApplicationContext
         _connectivityService.Changed += conn =>
             _islandForm.PostEvent("connectivity.changed", conn);
 
+        _winEventHook.ForegroundOrFullscreenSignal += () =>
+        {
+            _fullscreenService.NotifyExternalEvent();
+        };
+        _winEventHook.WindowListSignal += () =>
+        {
+            _runningAppsService.NotifyExternalEvent();
+        };
+
         SystemEvents.DisplaySettingsChanged += OnSystemDisplayChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.SessionEnding += OnSessionEnding;
         AppDomain.CurrentDomain.ProcessExit += OnProcessExitRestore;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledExceptionRestore;
         Application.ThreadException += OnThreadExceptionRestore;
         Application.ApplicationExit += OnProcessExitRestore;
+    }
+
+    private void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
+        {
+            _winEventHook.SetSessionInteractive(false);
+            _fullscreenService.SetSessionInteractive(false);
+            _runningAppsService.SetSessionInteractive(false);
+            _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = false });
+            RunOnUi(() => _ = ReclaimIdleSurfaceMemoryAsync(force: true));
+        }
+        else if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
+        {
+            _winEventHook.SetSessionInteractive(true);
+            _fullscreenService.SetSessionInteractive(true);
+            _runningAppsService.SetSessionInteractive(true);
+            RunOnUi(() =>
+            {
+                bool occluded = _fullscreenService.IsDesktopOccluded();
+                _lastDesktopOccluded = occluded;
+                _desktopForm.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
+                ApplyModuleVisibility();
+            });
+        }
+    }
+
+    private async Task ReclaimIdleSurfaceMemoryAsync(bool force)
+    {
+        if (_disposing) return;
+        try
+        {
+            if (_settingsInitialized && !_settingsForm.Visible)
+            {
+                await _settingsForm.ReclaimIdleMemoryAsync(force);
+            }
+            if (!_dockForm.Visible)
+            {
+                await _dockForm.ReclaimIdleMemoryAsync(force);
+            }
+            await _islandForm.ReclaimIdleMemoryAsync(force, minIdleMs: 120_000);
+            if (force || _lastDesktopOccluded || _latestFullscreen.IsFullscreen)
+            {
+                await _desktopForm.ReclaimIdleMemoryAsync(force, minIdleMs: 90_000);
+            }
+        }
+        catch { }
     }
 
     private void OnSessionEnding(object? sender, SessionEndingEventArgs e) => _shellVisibility.RestoreAll();
@@ -290,7 +353,9 @@ public sealed class StateHub : ApplicationContext
             LogBoot("primary.surfaces.ready");
 
             ApplyModuleVisibility();
+            _winEventHook.Start();
             _edgeHoverTimer.Start();
+            _idleMemoryTimer.Start();
 
             // Phase 2: Background services + Dock surface (non-blocking for instant desktop first paint).
             _ = InitializeSecondarySurfacesAndServicesAsync(env, uiDir);
@@ -1469,8 +1534,11 @@ public sealed class StateHub : ApplicationContext
 
         _edgeHoverTimer.Stop();
         _edgeHoverTimer.Dispose();
+        _idleMemoryTimer.Stop();
+        _idleMemoryTimer.Dispose();
         SystemEvents.DisplaySettingsChanged -= OnSystemDisplayChanged;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        SystemEvents.SessionSwitch -= OnSessionSwitch;
         SystemEvents.SessionEnding -= OnSessionEnding;
         AppDomain.CurrentDomain.ProcessExit -= OnProcessExitRestore;
         AppDomain.CurrentDomain.UnhandledException -= OnUnhandledExceptionRestore;
@@ -1478,6 +1546,7 @@ public sealed class StateHub : ApplicationContext
         Application.ApplicationExit -= OnProcessExitRestore;
 
         _shellVisibility.RestoreAll();
+        _winEventHook.Dispose();
         _filmstripService.Dispose();
         _notificationWatcher.Dispose();
         _runningAppsService.Dispose();
