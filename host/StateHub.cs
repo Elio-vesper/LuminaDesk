@@ -157,7 +157,8 @@ public sealed class StateHub : ApplicationContext
 
         _healthTimer.Tick += (_, _) =>
         {
-            if (WatchdogSupervisor.UiPulse()) ShutdownCleanly();
+            bool healthy = !_primaryReady || !GetModuleBool("desktopCanvas", true) || _desktopHost.PollHealth();
+            if (WatchdogSupervisor.UiPulse(healthy)) ShutdownCleanly();
         };
         _healthTimer.Start();
         WireEvents();
@@ -215,6 +216,7 @@ public sealed class StateHub : ApplicationContext
         });
         _islandForm.SurfaceFailed += PrimaryFailed;
         _desktopHost.SurfaceFailed += PrimaryFailed;
+        _desktopHost.AttachmentChanged += () => RunOnUi(ApplyModuleVisibility);
         _dockForm.SurfaceFailed += reason => RunOnUi(() =>
         {
             LogBoot($"dock.surface.failed: {reason}; native taskbar retained");
@@ -1536,6 +1538,9 @@ public sealed class StateHub : ApplicationContext
         return (true, bg);
     }
 
+    internal static bool ShouldHideNativeIcons(bool surfaceReady, bool canvasEnabled, bool attached, bool requested)
+        => surfaceReady && canvasEnabled && attached && requested;
+
     private void ApplyModuleVisibility()
     {
         if (_disposing || !_primaryReady) return;
@@ -1545,7 +1550,7 @@ public sealed class StateHub : ApplicationContext
         bool hideIcons = GetModuleBool("hideNativeDesktopIcons", true);
         _desktopHost.ApplyVisibilityAndBackdrop(desktopOn, hideIcons, opaque, bg);
 
-        _shellVisibility.SetNativeDesktopIconsHidden(desktopOn && hideIcons);
+        _shellVisibility.SetNativeDesktopIconsHidden(ShouldHideNativeIcons(_primaryReady, desktopOn, _desktopHost.AttachedToShell, hideIcons));
         _shellVisibility.SetNativeTaskbarHidden(_dockReady && GetModuleBool("dock", true) && GetModuleBool("hideNativeTaskbar", false));
 
         bool dockOn = _dockReady && GetModuleBool("dock", true) && !_latestFullscreen.IsFullscreen;

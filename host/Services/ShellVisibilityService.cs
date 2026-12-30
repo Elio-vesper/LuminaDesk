@@ -14,15 +14,21 @@ public sealed class ShellVisibilityService
     private bool _wantDesktopIconsHidden;
     private static readonly int CurrentSessionId = ReadSession();
     private static int ReadSession() { using var p = Process.GetCurrentProcess(); return p.SessionId; }
-    private static string LeaseFile(int owner) => Path.Combine(
+    private static string _recoveryToken = Guid.NewGuid().ToString("N");
+    public static void SetRecoveryToken(string token)
+    {
+        if (!Guid.TryParseExact(token, "N", out _)) throw new ArgumentException(nameof(token));
+        _recoveryToken = token;
+    }
+    private static string LeaseFile(int owner, string token) => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "LuminaDesk", $"shell-{CurrentSessionId}-{owner}.json");
+        "LuminaDesk", $"shell-{CurrentSessionId}-{owner}-{token}.json");
 
     private bool SaveLeases()
     {
         try
         {
-            var path = LeaseFile(Environment.ProcessId);
+            var path = LeaseFile(Environment.ProcessId, _recoveryToken);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (_leases.Count == 0) { File.Delete(path); return true; }
             File.WriteAllText(path + ".tmp", System.Text.Json.JsonSerializer.Serialize(_leases));
@@ -63,11 +69,12 @@ public sealed class ShellVisibilityService
         }
     }
 
-    public static void RestoreOwnedAfterExit(int owner)
+    public static void RestoreOwnedWindows(int owner, string token)
     {
         try
         {
-            string path = LeaseFile(owner);
+            if (!Guid.TryParseExact(token, "N", out _)) return;
+            string path = LeaseFile(owner, token);
             if (!File.Exists(path)) return;
             var leases = System.Text.Json.JsonSerializer.Deserialize<Dictionary<long, uint>>(File.ReadAllText(path));
             if (leases is null) return;

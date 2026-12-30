@@ -43,13 +43,14 @@ public static class WatchdogSupervisor
     public static void ConnectHealth(string token)
     {
         if (!Guid.TryParseExact(token, "N", out _)) return;
+        ShellVisibilityService.SetRecoveryToken(token);
         _pulseFromUi = EventWaitHandle.OpenExisting(HealthName(token, "pulse"));
         _fallbackRequest = EventWaitHandle.OpenExisting(HealthName(token, "fallback"));
     }
 
-    public static bool UiPulse()
+    public static bool UiPulse(bool serviceHealthy)
     {
-        _pulseFromUi?.Set();
+        if (serviceHealthy) _pulseFromUi?.Set();
         return _fallbackRequest?.WaitOne(0) == true;
     }
 
@@ -107,13 +108,15 @@ public static class WatchdogSupervisor
                 Process? child = null;
                 try
                 {
-                    child = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = exePath,
-                        Arguments = $"--ui {token}",
-                        WorkingDirectory = Path.GetDirectoryName(exePath) ?? "",
-                        UseShellExecute = false,
-                    });
+                    var start = new ProcessStartInfo { FileName = exePath, UseShellExecute = false,
+                        WorkingDirectory = AppContext.BaseDirectory };
+                    // 'dotnet LuminaDesk.dll' hosts this assembly inside dotnet.exe,
+                    // whereas the packaged single-file/apphost can launch itself directly.
+                    if (Path.GetFileNameWithoutExtension(exePath).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                        start.ArgumentList.Add(typeof(WatchdogSupervisor).Assembly.Location);
+                    start.ArgumentList.Add("--ui");
+                    start.ArgumentList.Add(token);
+                    child = Process.Start(start);
                 }
                 catch (Exception ex)
                 {
@@ -133,20 +136,20 @@ public static class WatchdogSupervisor
                     long nowTick = Environment.TickCount64;
                     bool received = pulse.WaitOne(0);
                     sawPulse |= received;
-                    missed = CountMissedPulses(missed, received, !Ending() && CanObserveInteractiveDesktop(), nowTick - previous);
+                    missed = CountMissedPulses(missed, received, !Ending() && (received || CanObserveInteractiveDesktop()), nowTick - previous);
                     previous = nowTick;
                     // More time on cold boot. Never kill a hung program or applications it launched.
                     if (!fallbackSent && missed >= (sawPulse ? 20 : 60))
                     {
                         fallbackSent = true;
                         fallback.Set();
-                        ShellVisibilityService.RestoreOwnedAfterExit(childId);
+                        ShellVisibilityService.RestoreOwnedWindows(childId, token);
                         Log("watchdog.uiUnresponsive: restored owned shell windows; waiting for UI to exit");
                     }
-                    if (Ending()) { ShellVisibilityService.RestoreOwnedAfterExit(childId); child.Dispose(); return 0; }
+                    if (Ending()) { ShellVisibilityService.RestoreOwnedWindows(childId, token); child.Dispose(); return 0; }
                 }
                 int exitCode = child.ExitCode;
-                ShellVisibilityService.RestoreOwnedAfterExit(childId);
+                ShellVisibilityService.RestoreOwnedWindows(childId, token);
                 child.Dispose();
 
                 if (Ending() || exitCode == 0 || fallbackSent)

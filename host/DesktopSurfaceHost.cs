@@ -26,8 +26,29 @@ public sealed class DesktopSurfaceHost : IDisposable
     public bool Visible => _visible;
     public int ManagedThreadId => _uiThread?.ManagedThreadId ?? 0;
 
+    private long _pendingPingTick;
+    // Nonblocking liveness probe of the isolated desktop (not only the main WinForms loop).
+    public bool PollHealth()
+    {
+        long now = Environment.TickCount64;
+        long pending = Interlocked.CompareExchange(ref _pendingPingTick, now, 0);
+        if (pending != 0) return now - pending < 5_000;
+        if (BeginOnDesktopUi(() => { Interlocked.Exchange(ref _pendingPingTick, 0); })) return true;
+        return false;
+    }
+
     public event Action? HandleChanged;
     public event Action<string>? SurfaceFailed;
+    public event Action? AttachmentChanged;
+    private volatile bool _attachedToShell;
+    public bool AttachedToShell => _attachedToShell;
+    private void PublishAttachment(DesktopCanvasForm form)
+    {
+        bool attached = !form.IsDisposed && form.IsHandleCreated && form.IsAttachedToDesktopShell;
+        if (_attachedToShell == attached) return;
+        _attachedToShell = attached;
+        AttachmentChanged?.Invoke();
+    }
 
     public bool IsOwnSender(WebSurfaceForm? sender) => sender is not null && ReferenceEquals(sender, _form);
 
@@ -60,6 +81,7 @@ public sealed class DesktopSurfaceHost : IDisposable
             form.HandleDestroyed += (_, _) =>
             {
                 Volatile.Write(ref _handle, IntPtr.Zero);
+                if (_attachedToShell) { _attachedToShell = false; AttachmentChanged?.Invoke(); }
                 HandleChanged?.Invoke();
             };
             form.VisibleChanged += (_, _) => _visible = !form.IsDisposed && form.Visible;
@@ -147,6 +169,7 @@ public sealed class DesktopSurfaceHost : IDisposable
                         form.Hide();
                     }
                 }
+                PublishAttachment(form);
                 tcs.TrySetResult();
             }
             catch (Exception ex)
@@ -184,6 +207,7 @@ public sealed class DesktopSurfaceHost : IDisposable
                 if (form.Visible) form.Hide();
                 _visible = false;
             }
+            PublishAttachment(form);
         });
     }
 
@@ -194,6 +218,7 @@ public sealed class DesktopSurfaceHost : IDisposable
             var form = _form;
             if (form is null || form.IsDisposed || !form.Visible) return;
             form.EnsureDesktopShellAttachment(hideNativeIcons);
+            PublishAttachment(form);
         });
     }
 
@@ -207,6 +232,7 @@ public sealed class DesktopSurfaceHost : IDisposable
             {
                 form.AttachOrSyncDesktopShell(hideNativeIcons);
             }
+            PublishAttachment(form);
         });
     }
 
