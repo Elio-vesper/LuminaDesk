@@ -11,6 +11,8 @@ import {
   resolveClockFontStack,
   resolveUiFontStack,
   resolveFilmstripPaused,
+  createFilmstripMotionClock,
+  filmstripOffset,
 } from "../src/desktop-filmstrip.mjs";
 import { DEFAULT_CONFIG, normalizeConfig } from "../src/state-machine.mjs";
 
@@ -184,4 +186,25 @@ test("filmstrip tracks scroll via continuous compositor transform, not a 30fps J
   assert.match(css, /@keyframes luminaFilmScrollLeft[\s\S]*?translate3d\(-50%, 0, 0\)/);
   assert.match(css, /data-paused="true"[\s\S]*?animation-play-state: paused/);
   assert.doesNotMatch(main, /startFilmTicker|filmRafId|dt >= 33/);
+});
+
+test("monotonic filmstrip clock advances during a renderer gap and pauses only when requested", () => {
+  const clock = createFilmstripMotionClock();
+  clock.setRunning(100, true);
+  assert.equal(clock.elapsed(10100), 10000);
+  clock.setRunning(10100, false);
+  assert.equal(clock.elapsed(15100), 10000);
+  clock.setRunning(15100, true);
+  assert.equal(clock.elapsed(16100), 11000);
+  assert.equal(filmstripOffset(1000, 10, 5000, "left"), -500);
+  assert.equal(filmstripOffset(1000, 10, 15000, "left"), -500);
+  assert.equal(filmstripOffset(1000, 10, 2500, "right"), -750);
+});
+
+test("high-refresh driver retains a wall-clock fallback independent from focus", () => {
+  const main = readFileSync(new URL("../src/desktop-main.mjs", import.meta.url), "utf8");
+  assert.match(main, /motionRaf = requestAnimationFrame\(onFrame\)/);
+  assert.match(main, /setTimeout\(onTimer, rafStalled \? 8 : 32\)/);
+  assert.match(main, /motionClock\.elapsed\(now\)/);
+  assert.match(main, /filmstrip\.motionSample/);
 });

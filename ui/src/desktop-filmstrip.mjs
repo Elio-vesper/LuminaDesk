@@ -293,6 +293,28 @@ function buildFilmAtmosphereHtml(atmosphere, style, urls) {
 }
 
 // Ordinary occlusion changes only what the OS presents, not the animation clock.
+// A monotonic active-time clock advances even when the browser skips frames.
+export function createFilmstripMotionClock() {
+  let accumulated = 0;
+  let startedAt = null;
+  return {
+    setRunning(now, running) {
+      if (running && startedAt === null) startedAt = now;
+      else if (!running && startedAt !== null) {
+        accumulated += Math.max(0, now - startedAt);
+        startedAt = null;
+      }
+    },
+    elapsed(now) { return accumulated + (startedAt === null ? 0 : Math.max(0, now - startedAt)); },
+  };
+}
+
+export function filmstripOffset(halfWidth, durationSeconds, elapsedMs, direction, phase = 0) {
+  const turns = elapsedMs / 1000 / Math.max(1, durationSeconds);
+  const progress = ((phase + (direction === "right" ? -turns : turns)) % 1 + 1) % 1;
+  return -halfWidth * progress;
+}
+
 export function resolveFilmstripPaused(filmstripCfg, { sessionInteractive = true, fullscreen = false } = {}) {
   const active = Boolean(filmstripCfg?.enabled && Array.isArray(filmstripCfg.photos) && filmstripCfg.photos.length > 0);
   return !active || Boolean(filmstripCfg?.paused) || !sessionInteractive ||

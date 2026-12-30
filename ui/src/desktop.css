@@ -489,6 +489,11 @@ body {
   animation: var(--film-anim) var(--film-dur) linear infinite;
 }
 
+.filmstrip-layer-root[data-clock-driven="true"] .film-track {
+  /* A monotonic high-refresh driver updates the composited transform directly. */
+  animation: none;
+}
+
 .film-track[data-film-dir="right"] {
   animation-delay: calc(var(--film-dur) * -0.5);
 }

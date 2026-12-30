@@ -906,6 +906,27 @@ public sealed class StateHub : ApplicationContext
                 return chosen;
             }
 
+            case "filmstrip.motionSample":
+            {
+                if (!_desktopHost.IsOwnSender(sender)) return false;
+                int raf = Math.Clamp(ReadInt(payload, "rafHz", 0), 0, 1000);
+                int fallback = Math.Clamp(ReadInt(payload, "fallbackHz", 0), 0, 1000);
+                int elapsed = Math.Max(0, ReadInt(payload, "elapsedMs", 0));
+                int tracks = Math.Clamp(ReadInt(payload, "tracks", 0), 0, 10);
+                bool hidden = ReadBool(payload, "hidden", false);
+                bool occluded = ReadBool(payload, "occluded", false);
+                bool fullscreen = ReadBool(payload, "fullscreen", false);
+                // Local diagnostics contain only counters/state, never filmstrip files or contents.
+                try
+                {
+                    var path = Path.Combine(Path.GetDirectoryName(_bootLogPath)!, "filmstrip-motion.log");
+                    if (File.Exists(path) && new FileInfo(path).Length > 24_000) File.WriteAllText(path, "");
+                    File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] rafHz={raf} fallbackHz={fallback} elapsedMs={elapsed} hidden={hidden} occluded={occluded} fullscreen={fullscreen} tracks={tracks}\n");
+                }
+                catch { }
+                return true;
+            }
+
             case "filmstrip.pickPhotos":
             {
                 string[]? files = null;

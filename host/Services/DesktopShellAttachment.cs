@@ -73,6 +73,7 @@ public static class DesktopShellAttachment
             "--disable-features=CalculateNativeWinOcclusion,PaintHolding,msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,OptimizationHints,AutofillServerCommunication",
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
             "--enable-gpu-rasterization",
             "--enable-zero-copy",
             "--enable-oop-rasterization",

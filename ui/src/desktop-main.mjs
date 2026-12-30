@@ -19,6 +19,8 @@ import {
   isBrightAtmosphere,
   resolveClockFontStack,
   resolveFilmstripPaused,
+  createFilmstripMotionClock,
+  filmstripOffset,
 } from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
@@ -205,6 +207,75 @@ export async function bootDesktopCanvas() {
     return { hh, mm, timeStr: `${hh}:${mm}`, dateStr };
   }
 
+  let motionClock = createFilmstripMotionClock();
+  let tracks = [];
+  let motionRaf = 0, motionTimer = 0;
+  let lastRaf = 0, lastPaint = 0, lastSample = 0;
+  let rafPaints = 0, timerPaints = 0;
+
+  function paintFilmstrip(now, source) {
+    if (filmRootEl.dataset.paused === "true" || now - lastPaint < 2) return;
+    lastPaint = now;
+    const elapsed = motionClock.elapsed(now);
+    for (const track of tracks) {
+      if (!track.halfWidth) track.halfWidth = track.el.scrollWidth / 2;
+      if (track.halfWidth > 10) {
+        const x = filmstripOffset(track.halfWidth, track.duration, elapsed, track.direction, track.phase);
+        track.el.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0)`;
+      }
+    }
+    if (source === "raf") rafPaints++; else timerPaints++;
+    if (now - lastSample >= 5000) {
+      // Local-only diagnostic counters, not photo URLs/content. These are transform updates,
+      // not a claim about actual physical screen presents.
+      void sendHost("filmstrip.motionSample", {
+        rafHz: Math.round(rafPaints * 1000 / (now - lastSample)),
+        fallbackHz: Math.round(timerPaints * 1000 / (now - lastSample)),
+        elapsedMs: Math.round(elapsed),
+        hidden: document.hidden === true,
+        occluded: state.isDesktopOccluded,
+        fullscreen: state.isFullscreen,
+        tracks: tracks.length,
+      });
+      rafPaints = timerPaints = 0;
+      lastSample = now;
+    }
+  }
+
+  function stopFilmstripMotion() {
+    motionClock.setRunning(performance.now(), false);
+    if (motionRaf) cancelAnimationFrame(motionRaf);
+    if (motionTimer) clearTimeout(motionTimer);
+    motionRaf = motionTimer = 0;
+  }
+
+  function startFilmstripMotion() {
+    if (filmRootEl.dataset.paused === "true" || tracks.length === 0 || motionRaf || motionTimer) return;
+    const now = performance.now();
+    motionClock.setRunning(now, true);
+    lastRaf = lastPaint = lastSample = now;
+    rafPaints = timerPaints = 0;
+    const onFrame = (ts) => {
+      motionRaf = 0;
+      if (filmRootEl.dataset.paused === "true") return;
+      lastRaf = ts;
+      paintFilmstrip(ts, "raf");
+      motionRaf = requestAnimationFrame(onFrame);
+    };
+    const onTimer = () => {
+      motionTimer = 0;
+      if (filmRootEl.dataset.paused === "true") return;
+      const ts = performance.now();
+      const rafStalled = ts - lastRaf > 30;
+      if (rafStalled) paintFilmstrip(ts, "timer");
+      // When WebView2 suspends rAF for an unfocused window, use an independent
+      // high-rate wall-clock fallback. Normal foreground uses display VSync.
+      motionTimer = setTimeout(onTimer, rafStalled ? 8 : 32);
+    };
+    motionRaf = requestAnimationFrame(onFrame);
+    motionTimer = setTimeout(onTimer, 32);
+  }
+
   function syncFilmstripLayer() {
     if (!filmRootEl) return;
     const fsCfg = state.config?.desktop?.filmstrip || null;
@@ -232,10 +303,19 @@ export async function bootDesktopCanvas() {
 
     if (sig !== state.lastFilmstripSig) {
       state.lastFilmstripSig = sig;
-      // CSS transform animations run on the compositor. Keep the same DOM and animation
-      // timeline on window focus/occlusion events; rebuild only on actual content changes.
+      // Keep track DOM and active-time clock through unrelated focus/occlusion events.
+      stopFilmstripMotion();
+      motionClock = createFilmstripMotionClock();
+      filmRootEl.dataset.clockDriven = "true";
       filmRootEl.innerHTML = buildFilmstripLayerHtml(fsCfg, state.filmstripBaseUrl);
+      tracks = Array.from(filmRootEl.querySelectorAll(".film-track")).map((el, idx) => {
+        const direction = el.dataset.filmDir === "right" ? "right" : "left";
+        return { el, direction, duration: Math.max(12, Number(el.dataset.filmDur) || 70),
+          halfWidth: el.scrollWidth / 2, phase: direction === "right" ? 0.5 : idx * 0.03 };
+      });
     }
+    if (shouldPause) stopFilmstripMotion();
+    else startFilmstripMotion();
   }
 
   function renderEntryIcon(entry) {
