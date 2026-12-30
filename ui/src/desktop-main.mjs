@@ -1095,6 +1095,8 @@ export async function bootDesktopCanvas() {
   async function refreshAllPreviews(onlyIds = null) {
     const folders = state.config?.desktop?.folders || [];
     const requests = folders.filter(f => !onlyIds || onlyIds.has(f.id)).map(f => {
+      // A late startup preview must not replace a newer source or a post-create refresh.
+      invalidatedBootPreviewIds.add(f.id);
       const token = Symbol();
       previewVersions.set(f.id, token);
       return { f, current: () => previewVersions.get(f.id) === token &&
@@ -1390,7 +1392,15 @@ export async function bootDesktopCanvas() {
     });
     const locale = getLocale();
     if (res && res.success) {
-      await refreshAllPreviews();
+      const normalDir = path => String(path || "").replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+      const full = normalDir(res.fullPath);
+      const parent = normalDir(targetDir) || full.slice(0, Math.max(0, full.lastIndexOf("/")));
+      const affected = (state.config?.desktop?.folders || []).filter(f =>
+        (f.kind === "directory" && (!parent || normalDir(f.path) === parent)) ||
+        (f.kind === "smart-folders" && kind === "folder") ||
+        (f.kind === "smart-word" && kind === "docx") ||
+        (f.kind === "smart-pdf" && kind === "pdf"));
+      await refreshAllPreviews(new Set(affected.map(f => f.id)));
       if (state.openFolderId) {
         const folder = (state.config?.desktop?.folders || []).find((f) => f.id === state.openFolderId);
         if (state.currentSubPath) await openDirectoryPath(state.currentSubPath);
