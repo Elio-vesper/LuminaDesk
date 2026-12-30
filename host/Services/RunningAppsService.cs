@@ -691,10 +691,19 @@ public sealed class RunningAppsService : IDisposable
                 var ttl = GetWindowTitle(hwnd);
                 if (!IsInternalTrayOrMessageWindow(cls, ttl) && (IsWindowVisible(hwnd) || IsCloaked(hwnd)))
                 {
-                    var focus = ForceFocusWindow(hwnd);
-                    if (focus != FocusStepResult.AlreadyFocused) RequestImmediateRefresh();
-                    LogActivation($"direct-hwnd 0x{hwnd.ToInt64():X} result={focus} {sw.ElapsedMilliseconds}ms");
-                    return focus != FocusStepResult.Failed;
+                    GetWindowThreadProcessId(hwnd, out var pid);
+                    var actualKey = ProcessFilter.NormalizeExeKey(GetCachedProcessPath((int)pid));
+                    var requestedKey = ProcessFilter.NormalizeExeKey(exePath);
+                    // A previous HWND can be recycled. Never activate an unrelated app on a WeChat click.
+                    if (IsWeChatKey(requestedKey) && !IsWeChatKey(actualKey))
+                        LogActivation($"wechat.stale-hwnd 0x{hwnd.ToInt64():X}");
+                    else
+                    {
+                        var focus = IsWeChatKey(actualKey) ? RestoreAndFocusWeChat(hwnd) : ForceFocusWindow(hwnd);
+                        if (focus != FocusStepResult.AlreadyFocused) RequestImmediateRefresh();
+                        LogActivation($"direct-hwnd 0x{hwnd.ToInt64():X} result={focus} {sw.ElapsedMilliseconds}ms");
+                        return focus != FocusStepResult.Failed;
+                    }
                 }
             }
         }
@@ -723,7 +732,7 @@ public sealed class RunningAppsService : IDisposable
             {
                 if (!isHiddenTray)
                 {
-                    var focus = ForceFocusWindow(existingWin);
+                    var focus = IsWeChatKey(targetKey) ? RestoreAndFocusWeChat(existingWin) : ForceFocusWindow(existingWin);
                     if (focus != FocusStepResult.AlreadyFocused) RequestImmediateRefresh();
                     LogActivation($"visible-win {targetKey} result={focus} {sw.ElapsedMilliseconds}ms");
                     return focus != FocusStepResult.Failed;
@@ -768,8 +777,11 @@ public sealed class RunningAppsService : IDisposable
                 }
                 if (strat == "syscommand-restore")
                 {
-                    bool sent = WakeHiddenMainWindowSafely(existingWin);
+                    bool sent = IsWeChatKey(targetKey)
+                        ? RestoreAndFocusWeChat(existingWin) != FocusStepResult.Failed
+                        : WakeHiddenMainWindowSafely(existingWin);
                     RequestImmediateRefresh();
+                    LogActivation($"tray-wake-result {targetKey} confirmed={sent} {sw.ElapsedMilliseconds}ms");
                     return sent;
                 }
 
@@ -1002,6 +1014,64 @@ public sealed class RunningAppsService : IDisposable
         return (tier3HiddenMain, tier3HiddenMain != IntPtr.Zero);
     }
 
+    internal static bool IsWeChatKey(string? key) =>
+        string.Equals(key, "weixin.exe", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(key, "wechat.exe", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsRestoredInteractiveWindow(bool valid, bool visible, bool minimized, bool hung, bool foreground, bool queueResponsive)
+        => valid && visible && !minimized && !hung && foreground && queueResponsive;
+
+    // Qt windows can report foreground before a posted restore is processed. Check the actual
+    // window state plus a bounded no-op message on the activation worker, not on the Dock UI.
+    // A responsive queue is not proof that WeChat has painted its content.
+    private static FocusStepResult RestoreAndFocusWeChat(IntPtr hwnd)
+    {
+        if (!StaLaunchGate.MayDispatch || hwnd == IntPtr.Zero || !IsWindow(hwnd) || IsHungAppWindow(hwnd))
+        {
+            LogActivation($"wechat.restore-rejected hwnd=0x{hwnd.ToInt64():X} invalid-or-hung");
+            return FocusStepResult.Failed;
+        }
+
+        var sw = Stopwatch.StartNew();
+        GetWindowThreadProcessId(hwnd, out var pid);
+        bool wasMinimized = IsIconic(hwnd), wasVisible = IsWindowVisible(hwnd);
+        bool alreadyFocused = GetForegroundWindow() == hwnd && !wasMinimized && wasVisible;
+        if (!wasVisible || wasMinimized)
+        {
+            // Use the application's own window command, then wait before focusing it.
+            if (!PostMessage(hwnd, WM_SYSCOMMAND, new IntPtr(SC_RESTORE), IntPtr.Zero))
+            {
+                LogActivation($"wechat.restore-post-failed hwnd=0x{hwnd.ToInt64():X}");
+                return FocusStepResult.Failed;
+            }
+            while (sw.ElapsedMilliseconds < 450 && StaLaunchGate.MayDispatch &&
+                   IsWindow(hwnd) && (!IsWindowVisible(hwnd) || IsIconic(hwnd)))
+                Thread.Sleep(10);
+        }
+
+        if (!StaLaunchGate.MayDispatch || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd) || IsHungAppWindow(hwnd))
+        {
+            LogActivation($"wechat.restore-unconfirmed hwnd=0x{hwnd.ToInt64():X} visible={IsWindowVisible(hwnd)} minimized={IsIconic(hwnd)} {sw.ElapsedMilliseconds}ms");
+            return FocusStepResult.Failed;
+        }
+
+        if (GetForegroundWindow() != hwnd)
+        {
+            if (pid != 0) AllowSetForegroundWindow(pid);
+            SetForegroundWindow(hwnd);
+            WaitUntilForeground(hwnd, 50);
+        }
+
+        bool foreground = GetForegroundWindow() == hwnd;
+        bool responsive = foreground && StaLaunchGate.MayDispatch &&
+            SendMessageTimeout(hwnd, 0 /* WM_NULL */, UIntPtr.Zero, IntPtr.Zero,
+                0x0002 /* SMTO_ABORTIFHUNG */, 300, out _) != IntPtr.Zero;
+        bool confirmed = IsRestoredInteractiveWindow(IsWindow(hwnd), IsWindowVisible(hwnd), IsIconic(hwnd),
+            IsHungAppWindow(hwnd), GetForegroundWindow() == hwnd, responsive);
+        LogActivation($"wechat.restore-check hwnd=0x{hwnd.ToInt64():X} pid={pid} previousVisible={wasVisible} previousMinimized={wasMinimized} foreground={foreground} queueResponsive={responsive} confirmed={confirmed} {sw.ElapsedMilliseconds}ms");
+        return !confirmed ? FocusStepResult.Failed : alreadyFocused ? FocusStepResult.AlreadyFocused : FocusStepResult.DirectForeground;
+    }
+
     private static bool WakeHiddenMainWindowSafely(IntPtr hwnd)
     {
         if (!StaLaunchGate.MayDispatch || hwnd == IntPtr.Zero || !IsWindow(hwnd) || IsHungAppWindow(hwnd)) return false;
@@ -1192,6 +1262,7 @@ public sealed class RunningAppsService : IDisposable
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint dwProcessId);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hWnd);
+    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetProp(IntPtr hWnd, string lpString);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
 

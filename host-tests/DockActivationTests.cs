@@ -79,4 +79,18 @@ public sealed class DockActivationTests
         Assert.NotEqual(Sig(a, b, c, otherA), Sig(otherA, b, c, a));
         Assert.NotEqual(Sig(a, b, c, otherA), Sig(a, b, c));
     }
+
+    [Theory]
+    [InlineData(true, true, false, false, true, true, true)]
+    [InlineData(true, true, true, false, true, true, false)]
+    [InlineData(true, false, false, false, true, true, false)]
+    [InlineData(true, true, false, true, true, true, false)]
+    [InlineData(true, true, false, false, false, true, false)]
+    [InlineData(true, true, false, false, true, false, false)]
+    [InlineData(false, true, false, false, true, true, false)]
+    public void WeChatRestoreRequiresActualWindowAndResponsiveQueue(
+        bool valid, bool visible, bool minimized, bool hung, bool foreground, bool responsive, bool expected)
+    {
+        Assert.Equal(expected, RunningAppsService.IsRestoredInteractiveWindow(valid, visible, minimized, hung, foreground, responsive));
+    }
 }
