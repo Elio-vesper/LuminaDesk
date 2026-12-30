@@ -254,6 +254,18 @@ public sealed class RunningAppsService : IDisposable
         return _pidPathCache.GetOrAdd(pid, static p => TryGetProcessPath(p));
     }
 
+    // EnumWindows follows foreground Z-order. A switch across apps must not
+    // broadcast a different list merely because those groups swapped positions.
+    // Preserve order inside an app group so its most recent HWND can still change.
+    internal static string BuildSnapshotSignature(RunningAppsSnapshot snap)
+    {
+        var groups = snap.Windows.GroupBy(w => w.ExePath, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase);
+        var windows = groups.SelectMany(g => g).Select(w => $"{w.WindowId}:{w.ExePath}:{w.IsMinimized}");
+        var tray = snap.TrayProcesses.Select(p => p.ExePath).OrderBy(p => p, StringComparer.OrdinalIgnoreCase);
+        return $"{snap.PhoneLinkActive}|{string.Join(",", windows)}|{string.Join(",", tray)}";
+    }
+
     private void PollAndEmit()
     {
         if (_disposed || Volatile.Read(ref _sessionInteractive) == 0) return;
@@ -261,7 +273,7 @@ public sealed class RunningAppsService : IDisposable
         try
         {
             var snap = CaptureSnapshot();
-            var sig = $"{snap.PhoneLinkActive}|{string.Join(",", snap.Windows.Select(w => w.WindowId + ":" + w.ExePath))}|{string.Join(",", snap.TrayProcesses.Select(p => p.ExePath))}";
+            var sig = BuildSnapshotSignature(snap);
             if (sig == _lastSig) return;
             _lastSig = sig;
             Changed?.Invoke(snap);

@@ -1426,7 +1426,15 @@ public sealed class StateHub : ApplicationContext
                 WindowId: runWin?.WindowId));
         }
 
-        foreach (var kv in runningByExe)
+        // Maintain the existing icon positions; switching foreground windows
+        // must not reorder unpinned apps. New icons go after existing ones.
+        var previousOrder = _latestDockItems.Where(item => !item.Pinned)
+            .Select((item, index) => (item.ExeKey, index))
+            .GroupBy(entry => entry.ExeKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First().index, StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in runningByExe
+            .OrderBy(kv => previousOrder.TryGetValue(kv.Key, out var index) ? index : int.MaxValue)
+            .ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
         {
             if (pinnedKeys.Contains(kv.Key)) continue;
             items.Add(new DockItemDto(

@@ -44,11 +44,16 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
     dataset: { act: "launch", path: "A.exe", win: "" },
     attrs: {}, setAttribute(name, value) { this.attrs[name] = value; },
   };
+  const otherIcons = ["B.exe", "C.exe"].map(path => ({
+    dataset: { act: "launch", path, win: "123" },
+    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; },
+  }));
   const item = { targetPath: "A.exe", name: "Test", pinned: true };
+  const items = [item, ...otherIcons.map(icon => ({ targetPath: icon.dataset.path, name: icon.dataset.path, pinned: true, windowId: 123 }))];
   const root = {
     get innerHTML() { return html; },
     set innerHTML(value) { html = value; renders++; },
-    querySelectorAll() { return [icon]; },
+    querySelectorAll() { return [icon, ...otherIcons]; },
     addEventListener(name, fn) { listeners.set(name, fn); },
   };
   let onMessage;
@@ -58,7 +63,7 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
       messages.push(message);
       if (message.cmd === "dock.init") queueMicrotask(() => onMessage({ data: {
         type: "response", id: message.id,
-        result: { osLocale: "en-US", items: [item] },
+        result: { osLocale: "en-US", items },
       } }));
     },
   };
@@ -71,16 +76,19 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
     keys.forEach((k, i) => Object.defineProperty(globalThis, k, { configurable: true, value: world[i] }));
     await bootDock();
     const initialRenders = renders;
-    const event = { target: { closest: () => icon } };
-    for (let i = 0; i < 50; i++) listeners.get("click")(event);
+    for (let i = 0; i < 50; i++) {
+      for (const target of [icon, ...otherIcons]) {
+        listeners.get("click")({ target: { closest: () => target } });
+      }
+    }
     const requests = messages.filter(m => m.cmd === "app.activate");
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 3, "three apps are independent, repeated activations coalesced");
     assert.equal(icon.dataset.launchStatus, "pending");
     assert.equal(icon.attrs["aria-busy"], "true");
     assert.equal(renders, initialRenders, "clicks must not replace the Dock DOM");
     assert.match(root.innerHTML, /class="dock-tooltip">Test<\/span>/);
     assert.match(root.innerHTML, /aria-label="Test"/);
-    onMessage({ data: { type: "response", id: requests[0].id, result: true } });
+    for (const request of requests) onMessage({ data: { type: "response", id: request.id, result: true } });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(icon.dataset.launchStatus, "sent");
     assert.equal(icon.attrs["aria-busy"], "false");
@@ -88,7 +96,7 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
     for (const event of [
       { event: "dock.closeStart" },
       { event: "dock.closePopover" },
-      { event: "dock.itemsChanged", payload: [{ ...item }] },
+      { event: "dock.itemsChanged", payload: items.map(item => ({ ...item })) },
       { event: "config.changed", payload: { modules: {}, unused: true } },
     ]) onMessage({ data: { type: "event", ...event } });
     assert.equal(renders, initialRenders, "unchanged host events must not replace DOM");
@@ -99,7 +107,7 @@ test("actual Dock entry point forwards icon clicks once and renders host acknowl
     await new Promise(resolve => setTimeout(resolve, 950));
     assert.equal(icon.dataset.launchStatus, "");
     assert.equal(renders, initialRenders, "cooldown expiration must not replace DOM");
-    onMessage({ data: { type: "event", event: "dock.itemsChanged", payload: [{ ...item, name: "Updated" }] } });
+    onMessage({ data: { type: "event", event: "dock.itemsChanged", payload: [{ ...item, name: "Updated" }, ...items.slice(1)] } });
     assert.equal(renders, initialRenders + 1, "real item change still updates DOM");
     assert.match(root.innerHTML, /class="dock-tooltip">Updated<\/span>/);
   } finally {

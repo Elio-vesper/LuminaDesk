@@ -64,4 +64,19 @@ public sealed class DockActivationTests
         Assert.True(gate.TryRun("next", 1000, () => true));
         Assert.Equal(0, Volatile.Read(ref rejectedCalls));
     }
+    [Fact]
+    public void SwitchingForegroundBetweenThreeAppsDoesNotChangeRunningSnapshotSignature()
+    {
+        var a = new WindowAppDto(1, "A.exe", "A", "A", false, "");
+        var b = new WindowAppDto(2, "B.exe", "B", "B", false, "");
+        var c = new WindowAppDto(3, "C.exe", "C", "C", false, "");
+        var otherA = new WindowAppDto(4, "A.exe", "A", "Second A window", false, "");
+        var tray = Array.Empty<TrayProcessDto>();
+        string Sig(params WindowAppDto[] windows) =>
+            RunningAppsService.BuildSnapshotSignature(new RunningAppsSnapshot(windows, tray, false));
+        Assert.Equal(Sig(a, b, c, otherA), Sig(c, b, a, otherA));
+        Assert.Equal(Sig(a, b, c, otherA), Sig(b, a, c, otherA));
+        Assert.NotEqual(Sig(a, b, c, otherA), Sig(otherA, b, c, a));
+        Assert.NotEqual(Sig(a, b, c, otherA), Sig(a, b, c));
+    }
 }
