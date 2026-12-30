@@ -13,7 +13,7 @@
 - **35mm Dynamic Filmstrip Backdrop & 4 Bright Daylight Atmospheres**: Animated dual-track 35mm filmstrip (`A/B/C/D` styles, watch-folder auto-sync, pure-CSS sprockets) paired with 4 bright daylight atmospheres (`Sky Azure`, `Mint Prism`, `Sakura Peach`, `Matcha Sunbeam`) and 4 cinematic dark atmospheres.
 - **8 Bespoke Clock Styles, Independent Typography & Live Counter**: 4 bright medallion/hero clocks + 4 editorial clocks, independent global UI font & clock font selection, and an optional live days/HH:MM:SS relationship or milestone counter.
 - **Desktop Productivity Upgrades**: Layout lock & one-click reset, right-click desktop menu to create new folders and valid Office/Text files (`.docx`, `.xlsx`, `.pptx`, `.txt`), native Windows OLE `CF_HDROP` file drag-and-drop directly into chat/browser windows with macOS-style Dock spring-loading, and left-click close / force-quit actions in both Dock and Dynamic Island.
-- **Fast Boot & Watchdog Supervisor**: Zero-WebView2 `--watchdog` supervisor with crash-loop protection, guaranteed native taskbar/icon restoration, and optional elevated boot task installer (`scripts/Enable-HighPriorityBoot.cmd`).
+- **Fast Boot & Watchdog Supervisor**: Zero-WebView2 `--watchdog` supervisor with crash-loop protection. The launch-at-login switch creates one verified, least-privilege logon task per Windows user; the legacy installer now uses this same path, without elevation.
 
 ---
 
@@ -80,7 +80,7 @@ dotnet publish host/LuminaDesk.csproj -c Release -r win-x64 --self-contained fal
 ```
 
 ### Optional Helper Scripts / 可选辅助脚本
-- `scripts/Enable-HighPriorityBoot.cmd` / `scripts/install-elevated-boot.ps1`: Registers a high-priority Windows logon task launching `LuminaDesk.exe --watchdog` immediately at sign-in with automatic crash recovery.
+- `scripts/Enable-HighPriorityBoot.cmd` / `scripts/install-elevated-boot.ps1`: Compatibility launchers for the same current-user task as Settings. Extract the complete ZIP, then use the switch in Settings (recommended). The scripts resolve the executable from the parent of `scripts/` and do not request administrator rights or change Explorer policies. Upgrade migration removes recognized old Run, Startup shortcut and scheduled-task entries only after verifying the new task. If Windows denies removal of an old elevated task, review `LuminaDesk_InstantBoot` in Task Scheduler; no success is claimed for partial changes. Previously changed global Explorer delay values are not guessed or overwritten.
 - `scripts/configure-banners.ps1` / `scripts/restore-banners.ps1`: Reversibly hides duplicate Windows bottom-right toast banners for selected primary notification apps while keeping Action Center & Dynamic Island active.
 - `scripts/apply-blue-archive-icons.ps1` (`-Restore` to undo): Applies matching macOS-style blue zipper icons to `.zip`, `.7z`, `.rar`, `.tar`, and `.gz` files in Windows Explorer.
 - `scripts/restore-windows-shell.ps1`: Emergency one-click restoration of native Windows Taskbar and Desktop Icons.

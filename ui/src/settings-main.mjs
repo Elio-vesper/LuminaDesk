@@ -47,6 +47,8 @@ export async function bootSettingsApp() {
     config: normalizeConfig(DEFAULT_CONFIG),
     section: "island", // island | modules | filmstrip | dock | notif | running
     startupEnabled: false,
+    startupBusy: false,
+    startupError: "",
     discoveredNotifApps: [],
     installedApps: [],
     installedFonts: [],
@@ -75,7 +77,7 @@ export async function bootSettingsApp() {
           pending.delete(id);
           resolve(null);
         }
-      }, 10000);
+      }, cmd === "startup.set" ? 45000 : 10000);
     });
   }
 
@@ -247,8 +249,9 @@ export async function bootSettingsApp() {
         </div>
         <div class="set-row">
           <span class="set-row-label">${esc(t(locale, "startupLabel"))}</span>
-          <button type="button" class="set-switch" role="switch" data-act="toggle-startup" aria-checked="${state.startupEnabled ? "true" : "false"}"><span class="set-switch-thumb"></span></button>
+          <button type="button" class="set-switch" role="switch" data-act="toggle-startup" ${state.startupBusy ? "disabled" : ""} aria-busy="${state.startupBusy}" aria-checked="${state.startupEnabled ? "true" : "false"}"><span class="set-switch-thumb"></span></button>
         </div>
+        ${state.startupError ? `<p role="alert">${esc(state.startupError)}</p>` : ""}
         <div class="set-row">
           <span class="set-row-label">${esc(t(locale, "resetAppearance"))}</span>
           <button type="button" class="set-btn" data-act="reset-appearance">${esc(t(locale, "resetAppearance"))}</button>
@@ -901,10 +904,20 @@ export async function bootSettingsApp() {
       recomputeRunning();
       renderFull();
     } else if (act === "toggle-startup") {
+      if (state.startupBusy) return;
       const next = !state.startupEnabled;
-      await callHost("startup.set", { enabled: next });
-      state.startupEnabled = next;
+      state.startupBusy = true;
+      state.startupError = "";
       renderFull();
+      try {
+        const ack = await callHost("startup.set", { enabled: next });
+        if (typeof ack?.enabled === "boolean") state.startupEnabled = ack.enabled;
+        if (ack?.ok !== true || ack?.enabled !== next)
+          state.startupError = ack?.error || (getLocale().startsWith("zh") ? "未能确认开机启动设置，请重新打开设置查看。" : "Startup change was not confirmed. Reopen Settings to check.");
+      } finally {
+        state.startupBusy = false;
+        renderFull();
+      }
     } else if (act === "reset-appearance") {
       scheduleSave({ ...state.config, appearance: { ...DEFAULT_CONFIG.appearance } });
       renderFull();

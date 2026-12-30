@@ -51,6 +51,7 @@ export async function bootLuminaIsland() {
 
   const windowSync = createWindowSyncScheduler(applyGeometry);
 
+  let pendingStartupChange = false;
   const renderer = createIslandRenderer(stageEl, rootEl, liveEl, {
     onToggleDrawer: () => store.toggleDrawer(),
     onCloseDrawer: () => store.closeDrawer(),
@@ -111,8 +112,14 @@ export async function bootLuminaIsland() {
       recomputeRunningApps();
     },
     onToggleStartup: async (enabled) => {
-      await bridge.setStartup(enabled);
-      store.setStartupEnabled(enabled);
+      if (pendingStartupChange) return;
+      pendingStartupChange = true;
+      try {
+        const ack = await bridge.setStartup(enabled);
+        if (typeof ack?.enabled === "boolean") store.setStartupEnabled(ack.enabled);
+        if (ack?.ok !== true || ack?.enabled !== enabled)
+          console.warn("[LuminaDesk] Startup change not confirmed:", ack?.error || "Check Settings");
+      } finally { pendingStartupChange = false; }
     },
     onHoverAlert: (hovered) => store.setAlertHovered(hovered),
     onFocusAlert: (focused) => store.setAlertFocused(focused),

@@ -44,16 +44,16 @@ public class CoreServicesTests
     }
 
     [Fact]
-    public void StartupManager_BuildFastLogonTaskXmlSetsParallelBatterySafeAndFailureRestart()
+    public void StartupManager_BuildFastLogonTaskXmlIgnoresDuplicateLogonsAndIsBatterySafe()
     {
         var xml = StartupManager.BuildFastLogonTaskXml(@"D:\Apps\LuminaDesk\LuminaDesk.exe", @"PC\User");
-        Assert.Contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>", xml);
+        Assert.Contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>", xml);
         Assert.Contains("<RestartOnFailure>", xml);
         Assert.Contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>", xml);
         Assert.Contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>", xml);
         Assert.Contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", xml);
         Assert.Contains("<Priority>4</Priority>", xml);
-        Assert.Contains(@"<Command>""D:\Apps\LuminaDesk\LuminaDesk.exe""</Command>", xml);
+        Assert.Contains(@"<Command>D:\Apps\LuminaDesk\LuminaDesk.exe</Command>", xml);
         Assert.Contains(@"<WorkingDirectory>D:\Apps\LuminaDesk</WorkingDirectory>", xml);
     }
 
@@ -310,7 +310,7 @@ public class CoreServicesTests
         Assert.Contains("<RunLevel>HighestAvailable</RunLevel>", elevXml);
         Assert.Contains("<Priority>2</Priority>", elevXml);
         Assert.Contains("<Arguments>--watchdog</Arguments>", elevXml);
-        Assert.Contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>", elevXml);
+        Assert.Contains("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>", elevXml);
     }
 
     [Fact]

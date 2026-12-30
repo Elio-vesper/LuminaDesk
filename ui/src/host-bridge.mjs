@@ -51,7 +51,7 @@ export function createHostBridge() {
           pending.delete(id);
           reject(new Error(`Host command timed out: ${cmd}`));
         }
-      }, 6000);
+      }, cmd === "startup.set" ? 45000 : 6000);
 
       pending.set(id, {
         resolve: (v) => {
