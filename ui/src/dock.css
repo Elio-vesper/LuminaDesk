@@ -520,3 +520,13 @@ html, body {
   from { opacity: 0; transform: translateY(10px) scale(0.95); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+
+/* Keep native launch feedback visible even after the context/Start menu closes. */
+.dock-item[data-launch-status]:not([data-launch-status=""]) .dock-tooltip {
+  opacity: 1;
+  visibility: visible;
+  z-index: 9;
+}
+.dock-item[data-launch-status="pending"] .dock-icon { opacity: .68; }
+.dock-item[data-launch-status="unconfirmed"] .dock-dot,
+.dock-item[data-launch-status="timeout"] .dock-dot { opacity: 1; background: #d97706; }

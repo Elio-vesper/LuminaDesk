@@ -64,6 +64,30 @@ function applyDockTheme(desktopMaterial) {
   }
 }
 
+// One user intent per target across the icon, Start sheet, and context menu.
+// Never retry a timed-out RPC: its native operation may already have dispatched.
+export function createDockLaunchController(send, changed, schedule = setTimeout) {
+  const status = new Map();
+  const key = (path, hwnd) => String(path || ("hwnd:" + (hwnd || 0))).trim().toLowerCase();
+  return {
+    state(path, hwnd) { return status.get(key(path, hwnd)) || ""; },
+    async launch(path, hwnd) {
+      const id = key(path, hwnd);
+      if (status.has(id)) return;
+      status.set(id, "pending");
+      changed();
+      let next;
+      try {
+        const result = await send("app.activate", { exePath: path || "", windowId: hwnd || null, appUmid: "" });
+        next = result === true ? "sent" : result === false ? "unconfirmed" : "timeout";
+      } catch { next = "timeout"; }
+      status.set(id, next);
+      changed();
+      schedule(() => { status.delete(id); changed(); }, next === "sent" ? 850 : 2400);
+    },
+  };
+}
+
 export async function bootDock() {
   const rootEl = document.getElementById("dock-root");
   if (!rootEl) return;
@@ -84,6 +108,7 @@ export async function bootDock() {
 
   let seq = 3000;
   const pending = new Map();
+  const launches = createDockLaunchController(callHost, render);
   if (window.chrome?.webview) {
     window.chrome.webview.addEventListener("message", (ev) => {
       let msg;
@@ -135,14 +160,15 @@ export async function bootDock() {
     if (!window.chrome?.webview) return Promise.resolve(null);
     const id = seq++;
     return new Promise((resolve) => {
-      pending.set(id, resolve);
-      window.chrome.webview.postMessage({ id, cmd, payload });
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         if (pending.has(id)) {
           pending.delete(id);
           resolve(null);
         }
-      }, 4000);
+      }, cmd === "app.activate" ? 5500 : 4000);
+      pending.set(id, (result) => { clearTimeout(timer); resolve(result); });
+      try { window.chrome.webview.postMessage({ id, cmd, payload }); }
+      catch { pending.delete(id); clearTimeout(timer); resolve(null); }
     });
   }
 
@@ -264,7 +290,13 @@ export async function bootDock() {
     const pinned = state.items.filter((i) => i.pinned);
     const runningExtra = state.items.filter((i) => !i.pinned && i.running);
 
-    const renderBtn = (item) => `
+    const labels = locale.startsWith("zh")
+      ? { pending: "正在打开…", sent: "已发送请求", unconfirmed: "未确认打开，请检查窗口", timeout: "未收到响应，请稍候" }
+      : { pending: "Opening…", sent: "Request sent", unconfirmed: "Open not confirmed; check window", timeout: "No response yet; please wait" };
+    const renderBtn = (item) => {
+      const status = launches.state(item.targetPath, item.windowId);
+      const label = status ? labels[status] : item.name;
+      return `
       <div class="dock-slot" data-running="${item.running ? "true" : "false"}">
         <button
           type="button"
@@ -276,9 +308,11 @@ export async function bootDock() {
           data-pinned="${item.pinned ? "true" : "false"}"
           data-running="${item.running ? "true" : "false"}"
           data-name="${esc(item.name)}"
-          aria-label="${esc(item.name)}"
+          aria-label="${esc(item.name)}${status ? ": " + esc(label) : ""}"
+          aria-busy="${status === "pending"}"
+          data-launch-status="${status}"
         >
-          <span class="dock-tooltip">${esc(item.name)}</span>
+          <span class="dock-tooltip" role="status">${esc(label)}</span>
           <span class="dock-icon">${renderIcon(item)}</span>
           <span class="dock-dot" data-active="${item.running ? "true" : "false"}"></span>
         </button>
@@ -296,6 +330,7 @@ export async function bootDock() {
         ` : ""}
       </div>
     `;
+    };
 
     const startBtn = showStart
       ? `
@@ -352,11 +387,7 @@ export async function bootDock() {
     } else if (act === "menu-launch" && state.appMenu) {
       const target = state.appMenu;
       setAppMenu(null);
-      callHost("app.activate", {
-        windowId: target.windowId ?? null,
-        exePath: target.targetPath || "",
-        appUmid: "",
-      });
+      void launches.launch(target.targetPath, target.windowId);
     } else if (act === "menu-toggle-pin" && state.appMenu) {
       const target = state.appMenu;
       setAppMenu(null);
@@ -377,11 +408,7 @@ export async function bootDock() {
       if (state.startOpen) setStartOpen(false);
       if (state.appMenu) setAppMenu(null);
       const winId = actEl.dataset.win ? Number(actEl.dataset.win) : null;
-      callHost("app.activate", {
-        windowId: winId,
-        exePath: actEl.dataset.path || "",
-        appUmid: "",
-      });
+      void launches.launch(actEl.dataset.path, winId);
     } else if (act === "open-settings") {
       setStartOpen(false);
       callHost("host.openSettings", { section: "dock" });
