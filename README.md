@@ -6,9 +6,19 @@
 
 ---
 
-## What's New in v1.2.0 / v1.2.0 核心升级
+## What's New in v1.2.1 / v1.2.1 更新
 
-- **Native Windows 11 24H2+/26H2 `Progman`/`WorkerW` Desktop Embedding**: Embeds the desktop canvas directly into the OS desktop shell tree (layered `WS_CHILD` on Raised Desktop, with legacy `WorkerW` fallback) so `Win+D` / Show Desktop moves as one atomic DWM layer with **zero original-wallpaper flash**.
+- **Responsive Dock / Dock 更流畅**: Bounded off-UI native activation, duplicate-request coalescing, stable icon order and app-name hover labels, and stronger WeChat restore checks.
+- **Safer startup & recovery / 更可靠的自启动与恢复**: Verified least-privilege per-user logon registration, ready-surface checks, scoped native-shell recovery and watchdog probes for both UI loops.
+- **Continuous filmstrip / 连续动态胶片**: Display-paced compositor motion with a monotonic-clock fallback during inactive rendering; speed changes preserve both tracks' positions. Watched-folder scans coalesce and reuse unchanged file hashes.
+- **Less unnecessary work / 减少重复工作**: Ignore late navigation results, avoid scanning previews when only layout changes, deduplicate complete Dock updates, and clear finished request timers.
+- **Settings recovery / 配置恢复**: Atomic writes and validated backups, with recovery from malformed settings without overwriting the last good backup.
+
+See [CHANGELOG.md](CHANGELOG.md) for detailed bilingual notes and test limitations. Actual displayed frame rate and resource use depend on the device; real cold-start and extended stability tests of this candidate remain pending.
+
+## v1.2.0 Feature Highlights / v1.2.0 功能概览
+
+- **Native Windows 11 24H2+/26H2 `Progman`/`WorkerW` Desktop Embedding**: Embeds the desktop canvas directly into the OS desktop shell tree (layered `WS_CHILD` on Raised Desktop, with legacy `WorkerW` fallback) so `Win+D` / Show Desktop moves as one atomic DWM layer to reduce native-wallpaper flashes.
 - **Isolated Desktop UI & continuous high-refresh filmstrip**: The `Progman`-attached desktop canvas runs on a separate STA thread. Filmstrip tracks use GPU-composited transforms paced by the display's animation frames, with a monotonic wall-clock timer fallback when WebView2 throttles inactive rendering; ordinary window coverage does not pause the animation timeline. Manual pause, optional fullscreen pause, and session-lock pause remain available. Actual FPS and power use depend on hardware and visibility. Application activation is isolated from the UI.
 - **35mm Dynamic Filmstrip Backdrop & 4 Bright Daylight Atmospheres**: Animated dual-track 35mm filmstrip (`A/B/C/D` styles, watch-folder auto-sync, pure-CSS sprockets) paired with 4 bright daylight atmospheres (`Sky Azure`, `Mint Prism`, `Sakura Peach`, `Matcha Sunbeam`) and 4 cinematic dark atmospheres.
 - **8 Bespoke Clock Styles, Independent Typography & Live Counter**: 4 bright medallion/hero clocks + 4 editorial clocks, independent global UI font & clock font selection, and an optional live days/HH:MM:SS relationship or milestone counter.
@@ -31,7 +41,7 @@
 - **Fullscreen Awareness**: Automatically hides over fullscreen videos and games while optionally allowing incoming alerts to pop out without stealing keyboard focus (`WS_EX_NOACTIVATE` + click-through).
 
 ### 2. 3D Spatial Modular Desktop & 35mm Filmstrip Backdrop / 立体感模块化桌面与动态胶片背景
-- **Native Shell Embedding (`Progman`/`WorkerW`)**: Persists smoothly through `Win+D` with zero native-desktop flicker; supports **layout lock**, **one-click layout reset**, and **direct drag-to-move / corner drag-to-resize** when unlocked:
+- **Native Shell Embedding (`Progman`/`WorkerW`)**: Persists smoothly through `Win+D` to reduce native-desktop flicker; supports **layout lock**, **one-click layout reset**, and **direct drag-to-move / corner drag-to-resize** when unlocked:
   - **Center 3D Clock & Live Counter (`正中立体时钟`)**: 8 curated styles (4 bright daylight + 4 cinematic), independent clock typography, date pill, and optional milestone/relationship counter.
   - **Top-Left Anniversary Calendar (`左上角纪念日日历`)**: Click any date or `+` to record anniversaries, birthdays, exams, and key dates (annual repeat + live day countdowns).
   - **Bottom-Left Smart Desktop Collections (`左下角三枚桌面文档汇总`)**: Auto-synced **Desktop Folders (`文件夹汇总`)**, **Word Docs (`Word 汇总`)**, and **PDF Docs (`PDF 汇总`)** with native OLE file drag-and-drop onto any Windows app.
@@ -42,7 +52,7 @@
 ### 3. macOS-Style Auto-Hide Floating Dock with Start & Power Menu / 独立底部 Dock 与开始电源菜单
 - **Start & Power Popover (`开始与电源`)**: Far-left Start orb opens a frosted popover with pinned quick apps, native Windows Start Menu, Control Center, Task Manager, and **Lock / Sleep / Restart / Shut Down** (2-step safety confirmation for Restart & Shut Down).
 - **Direct App Management**: Left-click running-app close badges, right-click per-app menu (Switch/Open, Pin/Unpin, Close Window, Force Quit), Dock spring-loading during file drag, and full pinned-app ordering in Control Center.
-- **Guaranteed Reversible Native Shell Integration**: Native Windows Taskbar & desktop icon hiding are opt-in and automatically restored on normal exit, crash (`--watchdog`), session end, tray menu, or via `scripts/restore-windows-shell.ps1`.
+- **Reversible Native Shell Integration**: Native Windows Taskbar & desktop icon hiding are opt-in. LuminaDesk attempts scoped restoration on normal exit, crash/unresponsiveness (`--watchdog`), session end or via its tray menu; manual recovery is available in `scripts/restore-windows-shell.ps1`.
 
 ### 4. Full Bilingual Localization / 全套中英双语
 - Auto-detects Windows display language on first launch and supports live switching between **简体中文** and **English** across all 4 surfaces and the system tray.
@@ -54,12 +64,12 @@
 ### Requirements / 运行环境
 - Windows 11 x64 (`22H2` / `23H2` / `24H2` / `26H2`) or Windows 10 `19041+`
 - Microsoft Edge WebView2 Runtime (pre-installed on Windows 11)
-- .NET 8 Desktop Runtime (for framework-dependent builds)
+- .NET 8 Desktop Runtime x64 (required for both release packages)
 
 ### Download Prebuilt Release / 直接下载使用
 Download the latest release from [GitHub Releases](https://github.com/Elio-vesper/LuminaDesk/releases):
-- **`LuminaDesk-v1.2.0-win-x64.zip` (Recommended / 推荐)**: Unpacked fast-boot package (instant startup, no single-file self-extraction delay, includes `scripts/`). Extract to e.g. `D:\Apps\LuminaDesk\` and run `LuminaDesk.exe`.
-- **`LuminaDesk-v1.2.0-singlefile-win-x64.exe`**: Standalone single-file executable for quick tryout.
+- **`LuminaDesk-v1.2.1-win-x64.zip` (Recommended / 推荐)**: Unpacked fast-boot package (avoids single-file self-extraction overhead, includes `scripts/`). Extract to e.g. `D:\Apps\LuminaDesk\` and run `LuminaDesk.exe`.
+- **`LuminaDesk-v1.2.1-singlefile-win-x64.exe`**: Framework-dependent single-file executable for quick tryout (also requires .NET 8 Desktop Runtime). Keep the recommended ZIP when using optional helper scripts.
 
 ### Build From Source / 从源码构建
 
