@@ -45,17 +45,19 @@ public sealed class DockActivationTests
     public async Task FullGateRefusesInsteadOfQueueingAndExceptionsFreeCapacity()
     {
         var gate = new StaLaunchGate(1);
-        using var entered = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        var running = Task.Run(() => gate.TryRun("a", 5000, () =>
+        // The simulated shell call is intentionally blocking. It must not queue behind
+        // the test runner's own workers while the test waits for its ready handshake.
+        var running = Task.Factory.StartNew(() => gate.TryRun("a", 15000, () =>
         {
-            entered.Set();
-            return release.Wait(5000);
-        }));
+            entered.TrySetResult(true);
+            return release.Wait(15000);
+        }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         int rejectedCalls = 0;
         try
         {
-            Assert.True(entered.Wait(4000));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(gate.TryRun("b", 1000, () => { Interlocked.Increment(ref rejectedCalls); return true; }));
         }
         finally { release.Set(); }
