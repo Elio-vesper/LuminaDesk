@@ -18,6 +18,7 @@ import {
   computeLoveElapsed,
   isBrightAtmosphere,
   resolveClockFontStack,
+  resolveFilmstripPaused,
 } from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
@@ -142,6 +143,7 @@ export async function bootDesktopCanvas() {
     filmstripBaseUrl: "https://filmstrip.lumina.local/",
     isFullscreen: false,
     isDesktopOccluded: false,
+    sessionInteractive: true,
     lastFilmstripSig: "",
     lastFoldersSig: "",
     folderPreviews: {},
@@ -203,72 +205,6 @@ export async function bootDesktopCanvas() {
     return { hh, mm, timeStr: `${hh}:${mm}`, dateStr };
   }
 
-  let filmRafId = 0;
-  let filmResumeTimer = 0;
-  let filmLastTick = 0;
-  let filmTracks = [];
-  let auroraWaves = [];
-  let auroraPhase = 0;
-  let auroraAccum = 0;
-
-  function stopFilmTicker() {
-    if (filmResumeTimer) {
-      clearTimeout(filmResumeTimer);
-      filmResumeTimer = 0;
-    }
-    if (filmRafId) {
-      cancelAnimationFrame(filmRafId);
-      filmRafId = 0;
-    }
-  }
-
-  function startFilmTicker() {
-    if (filmRafId || !filmRootEl || filmRootEl.dataset.paused === "true" || filmTracks.length === 0) return;
-    filmLastTick = performance.now();
-    // VSync-aligned requestAnimationFrame gated to ~30 FPS (33ms): avoids 240Hz compositor
-    // thrashing of CSS @keyframes AND unaligned double-commits of setInterval.
-    const step = (now) => {
-      filmRafId = 0;
-      if (!filmRootEl || filmRootEl.dataset.paused === "true" || filmTracks.length === 0) return;
-      const dt = now - filmLastTick;
-      if (dt >= 33) {
-        const clampedDt = Math.min(dt, 100) / 1000;
-        filmLastTick = now;
-        for (const tr of filmTracks) {
-          if (!tr.halfW) {
-            const w = tr.el.scrollWidth / 2;
-            if (w > 10) tr.halfW = w;
-            else continue;
-          }
-          const pxPerSec = tr.halfW / tr.dur;
-          tr.offset += clampedDt * pxPerSec * (tr.dir === "right" ? 1 : -1);
-          if (tr.dir === "right") {
-            while (tr.offset >= 0) tr.offset -= tr.halfW;
-          } else {
-            while (tr.offset <= -tr.halfW) tr.offset += tr.halfW;
-          }
-          tr.el.style.transform = `translate3d(${tr.offset.toFixed(1)}px, 0, 0)`;
-        }
-        if (auroraWaves.length > 0) {
-          auroraAccum += clampedDt;
-          if (auroraAccum >= 0.16) {
-            auroraPhase += auroraAccum * 0.24;
-            auroraAccum = 0;
-            for (const w of auroraWaves) {
-              const sign = w.id === 1 ? 1 : -1;
-              const tx = Math.sin(auroraPhase * (w.id === 1 ? 1 : 0.82)) * 2.4 * sign;
-              const ty = Math.cos(auroraPhase * 0.72) * 1.4 * sign;
-              const rot = w.id === 1 ? -8 + Math.sin(auroraPhase * 0.6) * 1.2 : -5 - Math.cos(auroraPhase * 0.5) * 1.1;
-              w.el.style.transform = `rotate(${rot.toFixed(2)}deg) translate3d(${tx.toFixed(2)}%, ${ty.toFixed(2)}%, 0)`;
-            }
-          }
-        }
-      }
-      filmRafId = requestAnimationFrame(step);
-    };
-    filmRafId = requestAnimationFrame(step);
-  }
-
   function syncFilmstripLayer() {
     if (!filmRootEl) return;
     const fsCfg = state.config?.desktop?.filmstrip || null;
@@ -276,12 +212,12 @@ export async function bootDesktopCanvas() {
     const activeAtmo = isActive ? (fsCfg?.atmosphere || "default") : "default";
     rootEl.dataset.filmActive = isActive ? "true" : "false";
     rootEl.dataset.atmo = activeAtmo;
-    const shouldPause =
-      !isActive ||
-      Boolean(fsCfg?.paused) ||
-      Boolean(state.isDesktopOccluded) ||
-      (fsCfg?.pauseOnFullscreen !== false && Boolean(state.isFullscreen));
-    filmRootEl.dataset.paused = shouldPause ? "true" : "false";
+    const shouldPause = resolveFilmstripPaused(fsCfg, {
+      sessionInteractive: state.sessionInteractive,
+      fullscreen: state.isFullscreen,
+    });
+    const pauseValue = shouldPause ? "true" : "false";
+    if (filmRootEl.dataset.paused !== pauseValue) filmRootEl.dataset.paused = pauseValue;
 
     const sig = fsCfg?.enabled
       ? JSON.stringify({
@@ -296,31 +232,9 @@ export async function bootDesktopCanvas() {
 
     if (sig !== state.lastFilmstripSig) {
       state.lastFilmstripSig = sig;
-      stopFilmTicker();
+      // CSS transform animations run on the compositor. Keep the same DOM and animation
+      // timeline on window focus/occlusion events; rebuild only on actual content changes.
       filmRootEl.innerHTML = buildFilmstripLayerHtml(fsCfg, state.filmstripBaseUrl);
-      filmTracks = Array.from(filmRootEl.querySelectorAll(".film-track")).map((el, idx) => {
-        const dir = el.dataset.filmDir === "right" ? "right" : "left";
-        const dur = Math.max(12, Number(el.dataset.filmDur) || 70);
-        const halfW = el.scrollWidth / 2;
-        const offset = dir === "right" ? -(halfW > 10 ? halfW * 0.5 : 800) : -(idx * 140);
-        el.style.transform = `translate3d(${offset.toFixed(1)}px, 0, 0)`;
-        return { el, dir, dur, halfW: halfW > 10 ? halfW : 0, offset };
-      });
-      auroraWaves = Array.from(filmRootEl.querySelectorAll("[data-atmo-drift]")).map((el) => ({
-        el,
-        id: Number(el.dataset.atmoDrift) || 1,
-      }));
-    }
-
-    if (shouldPause) {
-      stopFilmTicker();
-    } else if (!filmRafId && !filmResumeTimer) {
-      // Wait 180ms after desktop reveal (e.g. Win+D) so Windows' minimize transition finishes at
-      // locked 240Hz without fighting WebView2's first filmstrip scroll frame.
-      filmResumeTimer = setTimeout(() => {
-        filmResumeTimer = 0;
-        startFilmTicker();
-      }, 180);
     }
   }
 
@@ -1027,6 +941,8 @@ export async function bootDesktopCanvas() {
           syncFilmstripLayer();
         } else if (msg.event === "desktop.visibilityChanged" && msg.payload) {
           state.isDesktopOccluded = msg.payload.visible === false;
+          if (typeof msg.payload.sessionInteractive === "boolean")
+            state.sessionInteractive = msg.payload.sessionInteractive;
           syncFilmstripLayer();
           if (!state.isDesktopOccluded) updateLiveClockAndLove();
         } else if (msg.event === "desktop.fileDragEnded") {
@@ -1713,6 +1629,7 @@ export async function bootDesktopCanvas() {
     if (init.filmstripBaseUrl) state.filmstripBaseUrl = init.filmstripBaseUrl;
     if (init.fullscreen) state.isFullscreen = Boolean(init.fullscreen.isFullscreen);
     if (typeof init.desktopOccluded === "boolean") state.isDesktopOccluded = init.desktopOccluded;
+    if (typeof init.sessionInteractive === "boolean") state.sessionInteractive = init.sessionInteractive;
     state.lastFoldersSig = JSON.stringify(state.config?.desktop?.folders || []);
     if (init.folderPreviews) state.folderPreviews = init.folderPreviews;
   }

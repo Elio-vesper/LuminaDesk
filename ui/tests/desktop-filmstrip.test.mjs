@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   CLOCK_STYLE_PRESETS,
   FILMSTRIP_ATMO_PRESETS,
@@ -9,6 +10,7 @@ import {
   isBrightAtmosphere,
   resolveClockFontStack,
   resolveUiFontStack,
+  resolveFilmstripPaused,
 } from "../src/desktop-filmstrip.mjs";
 import { DEFAULT_CONFIG, normalizeConfig } from "../src/state-machine.mjs";
 
@@ -162,4 +164,24 @@ test("buildFilmstripLayerHtml renders Aurora Prism and other atmospheres cleanly
   assert.equal(skyCfg.desktop.clockStyle, "sky-crystal");
   assert.equal(skyCfg.desktop.filmstrip.atmosphere, "sky-azure");
   assert.match(resolveClockFontStack("sky-crystal", ""), /Century Gothic/);
+});
+
+test("continuous high-refresh filmstrip ignores ordinary window occlusion but respects deliberate pauses", () => {
+  const cfg = { enabled: true, photos: [{ fileName: "p.jpg" }], paused: false, pauseOnFullscreen: true };
+  assert.equal(resolveFilmstripPaused(cfg, { desktopOccluded: true }), false);
+  assert.equal(resolveFilmstripPaused(cfg, { sessionInteractive: false }), true);
+  assert.equal(resolveFilmstripPaused(cfg, { fullscreen: true }), true);
+  assert.equal(resolveFilmstripPaused({ ...cfg, pauseOnFullscreen: false }, { fullscreen: true }), false);
+  assert.equal(resolveFilmstripPaused({ ...cfg, paused: true }), true);
+  assert.equal(resolveFilmstripPaused({ ...cfg, enabled: false }), true);
+  assert.equal(resolveFilmstripPaused({ ...cfg, photos: [] }), true);
+});
+
+test("filmstrip tracks scroll via continuous compositor transform, not a 30fps JS loop", () => {
+  const css = readFileSync(new URL("../src/desktop.css", import.meta.url), "utf8");
+  const main = readFileSync(new URL("../src/desktop-main.mjs", import.meta.url), "utf8");
+  assert.match(css, /animation: var\(--film-anim\) var\(--film-dur\) linear infinite/);
+  assert.match(css, /@keyframes luminaFilmScrollLeft[\s\S]*?translate3d\(-50%, 0, 0\)/);
+  assert.match(css, /data-paused="true"[\s\S]*?animation-play-state: paused/);
+  assert.doesNotMatch(main, /startFilmTicker|filmRafId|dt >= 33/);
 });

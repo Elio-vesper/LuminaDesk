@@ -64,7 +64,7 @@ public static class DesktopShellAttachment
     /// Chromium flags modeled after Seelen UI's WebView2 pipeline:
     /// disables native Win32 window-occlusion eviction so returning to the desktop via Win+D
     /// never stalls to wake a backgrounded renderer or re-rasterize evicted GPU surfaces,
-    /// while LuminaDesk's own occlusion hook pauses animation work at 0 FPS when covered.
+    /// while the filmstrip animation timeline stays active behind ordinary windows.
     /// </summary>
     public static string BuildWebView2BrowserArguments()
     {

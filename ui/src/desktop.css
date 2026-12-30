@@ -72,7 +72,8 @@ body {
   pointer-events: none;
 }
 
-.filmstrip-layer-root[data-paused="true"] .film-track {
+.filmstrip-layer-root[data-paused="true"] .film-track,
+.filmstrip-layer-root[data-paused="true"] [data-atmo-drift] {
   animation-play-state: paused !important;
 }
 
@@ -480,9 +481,39 @@ body {
 
 .film-track {
   display: flex;
+  flex: 0 0 auto;
   width: max-content;
   will-change: transform;
   backface-visibility: hidden;
+  /* Native compositor timing follows the display refresh instead of a JS 30fps loop. */
+  animation: var(--film-anim) var(--film-dur) linear infinite;
+}
+
+.film-track[data-film-dir="right"] {
+  animation-delay: calc(var(--film-dur) * -0.5);
+}
+
+.film-band-bot .film-track[data-film-dir="left"],
+.film-band-diag-bot .film-track[data-film-dir="left"] {
+  animation-delay: -4s;
+}
+
+.film-atmo-aurora [data-atmo-drift="1"] {
+  animation: luminaAuroraOne 32s ease-in-out infinite alternate;
+}
+
+.film-atmo-aurora [data-atmo-drift="2"] {
+  animation: luminaAuroraTwo 37s ease-in-out infinite alternate;
+}
+
+@keyframes luminaAuroraOne {
+  from { transform: rotate(-8deg) translate3d(-2.4%, 1.4%, 0); }
+  to   { transform: rotate(-6.8deg) translate3d(2.4%, -1.4%, 0); }
+}
+
+@keyframes luminaAuroraTwo {
+  from { transform: rotate(-5deg) translate3d(2.4%, -1.4%, 0); }
+  to   { transform: rotate(-6.1deg) translate3d(-2.4%, 1.4%, 0); }
 }
 
 @keyframes luminaFilmScrollLeft {

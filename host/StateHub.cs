@@ -56,6 +56,7 @@ public sealed class StateHub : ApplicationContext
     private long _dockLastHoverTick;
     private int _edgeTickCount;
     private bool _lastDesktopOccluded;
+    private volatile bool _desktopSessionInteractive = true;
     private volatile bool _isNativeFileDragging;
     private string? _dragHoverDockKey;
     private long _dragHoverDockStartTick;
@@ -322,14 +323,16 @@ public sealed class StateHub : ApplicationContext
     {
         if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
         {
+            _desktopSessionInteractive = false;
             _winEventHook.SetSessionInteractive(false);
             _fullscreenService.SetSessionInteractive(false);
             _runningAppsService.SetSessionInteractive(false);
-            _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = false });
+            _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = false, sessionInteractive = false });
             RunOnUi(() => _ = ReclaimIdleSurfaceMemoryAsync(force: true));
         }
         else if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
         {
+            _desktopSessionInteractive = true;
             _winEventHook.SetSessionInteractive(true);
             _fullscreenService.SetSessionInteractive(true);
             _runningAppsService.SetSessionInteractive(true);
@@ -337,7 +340,7 @@ public sealed class StateHub : ApplicationContext
             {
                 bool occluded = _fullscreenService.IsDesktopOccluded();
                 _lastDesktopOccluded = occluded;
-                _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
+                _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = !occluded, sessionInteractive = _desktopSessionInteractive });
                 ApplyModuleVisibility();
             });
         }
@@ -350,7 +353,7 @@ public sealed class StateHub : ApplicationContext
         if (occluded != _lastDesktopOccluded)
         {
             _lastDesktopOccluded = occluded;
-            _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = !occluded });
+            _desktopHost.PostEvent("desktop.visibilityChanged", new { visible = !occluded, sessionInteractive = _desktopSessionInteractive });
         }
     }
 
@@ -659,6 +662,7 @@ public sealed class StateHub : ApplicationContext
                     config = _config,
                     fullscreen = _latestFullscreen,
                     desktopOccluded = _lastDesktopOccluded,
+                    sessionInteractive = _desktopSessionInteractive,
                     filmstripBaseUrl = $"https://{FilmstripService.VirtualHostName}/",
                     folderPreviews = _cachedDesktopPreviews,
                 };

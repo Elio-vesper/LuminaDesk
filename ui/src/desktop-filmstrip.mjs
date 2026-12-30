@@ -292,6 +292,13 @@ function buildFilmAtmosphereHtml(atmosphere, style, urls) {
   `;
 }
 
+// Ordinary occlusion changes only what the OS presents, not the animation clock.
+export function resolveFilmstripPaused(filmstripCfg, { sessionInteractive = true, fullscreen = false } = {}) {
+  const active = Boolean(filmstripCfg?.enabled && Array.isArray(filmstripCfg.photos) && filmstripCfg.photos.length > 0);
+  return !active || Boolean(filmstripCfg?.paused) || !sessionInteractive ||
+    (filmstripCfg?.pauseOnFullscreen !== false && fullscreen);
+}
+
 export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstrip.lumina.local/") {
   if (!filmstripCfg || !filmstripCfg.enabled) return "";
   const photos = Array.isArray(filmstripCfg.photos) ? filmstripCfg.photos : [];
