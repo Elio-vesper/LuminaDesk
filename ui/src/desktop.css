@@ -2210,3 +2210,1001 @@ body {
   pointer-events: none;
   animation: fade-in 160ms ease both;
 }
+
+/* =========================================================================
+   CHRONO-ATELIER DESKTOP TEMPLATE (OBSIDIAN TITANIUM & RAW SILVER TITANIUM)
+   Strictly scoped to data-template="chrono-*" so Classic 3D Spatial stays 100% untouched.
+   ========================================================================= */
+.desktop-stage[data-template="chrono-obsidian"],
+.desktop-stage[data-template="chrono-silver"] {
+  perspective: none;
+  transform-style: flat;
+  background: var(--ch-bg);
+  color: var(--ch-ink);
+}
+
+.desktop-stage[data-template="chrono-obsidian"] {
+  --ch-bg: radial-gradient(ellipse at 24% 0%, #1A1F2A 0%, #0E1117 48%, #090B0F 100%);
+  --ch-surface: linear-gradient(165deg, rgba(26, 31, 41, 0.94) 0%, rgba(16, 20, 27, 0.96) 100%);
+  --ch-recess-soft: rgba(255, 255, 255, 0.042);
+  --ch-border: rgba(255, 255, 255, 0.095);
+  --ch-border-strong: rgba(216, 178, 124, 0.36);
+  --ch-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+  --ch-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.78);
+  --ch-ink: #F4F2ED;
+  --ch-ink-muted: #949BA8;
+  --ch-ink-dim: #586070;
+  --ch-brass: #DEB982;
+  --ch-brass-soft: rgba(222, 185, 130, 0.14);
+  --ch-ruby: #E83E5C;
+  --ch-ruby-glow: rgba(232, 62, 92, 0.52);
+  --ch-emerald: #22C58B;
+  --ch-hairline: rgba(255, 255, 255, 0.08);
+  --ch-hover: rgba(255, 255, 255, 0.08);
+  --ch-cal-cell: rgba(255, 255, 255, 0.03);
+}
+
+.desktop-stage[data-template="chrono-silver"] {
+  --ch-bg: radial-gradient(ellipse at 20% 0%, #F3F4F1 0%, #E6E8E4 55%, #D9DDD8 100%);
+  --ch-surface: linear-gradient(165deg, rgba(252, 252, 250, 0.95) 0%, rgba(241, 242, 239, 0.96) 100%);
+  --ch-recess-soft: rgba(20, 24, 32, 0.04);
+  --ch-border: rgba(20, 24, 32, 0.105);
+  --ch-border-strong: rgba(166, 121, 61, 0.38);
+  --ch-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(20, 24, 32, 0.06);
+  --ch-shadow: 0 18px 40px -16px rgba(24, 28, 36, 0.15);
+  --ch-ink: #16191F;
+  --ch-ink-muted: #5F6673;
+  --ch-ink-dim: #979EA9;
+  --ch-brass: #A6783C;
+  --ch-brass-soft: rgba(166, 120, 60, 0.12);
+  --ch-ruby: #DC2F4F;
+  --ch-ruby-glow: rgba(220, 47, 79, 0.36);
+  --ch-emerald: #0E9F6E;
+  --ch-hairline: rgba(20, 24, 32, 0.085);
+  --ch-hover: rgba(20, 24, 32, 0.06);
+  --ch-cal-cell: rgba(20, 24, 32, 0.03);
+}
+
+/* Subtle machined brushed-metal micro-grain */
+.desktop-stage[data-template="chrono-obsidian"]::before,
+.desktop-stage[data-template="chrono-silver"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0px,
+    transparent 2px,
+    rgba(128, 128, 128, 0.022) 2px,
+    rgba(128, 128, 128, 0.022) 3px
+  );
+}
+
+.chrono-shell {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  max-width: 1840px;
+  margin: 0 auto;
+  padding: clamp(46px, 6.2vh, 64px) clamp(20px, 2.2vw, 40px) clamp(78px, 10.2vh, 102px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 1.7vh, 20px);
+  --chrono-photo-h: clamp(152px, calc(32.5vh - 64px), 232px);
+}
+
+/* Panoramic 35mm Cinema Filmstrip Gate */
+.chrono-cinema-gate {
+  flex: 0 0 auto;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #11141B 0%, #07090D 100%);
+  border: 1px solid rgba(222, 185, 130, 0.30);
+  box-shadow: 0 22px 48px -18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #F4F2ED;
+  contain: layout style;
+}
+
+.chrono-cinema-gate[data-clock-driven="true"] .film-track {
+  animation: none;
+}
+
+.chrono-cinema-gate[data-paused="true"] .film-track {
+  animation-play-state: paused !important;
+}
+
+.chrono-gate-bar {
+  height: 30px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+  font-size: 10.5px;
+  flex-shrink: 0;
+}
+
+.chrono-gate-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.chrono-badge-35 {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #E83E5C;
+  color: #FFFFFF;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+}
+
+.chrono-gate-title {
+  color: #DEB982;
+  letter-spacing: 0.14em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chrono-gate-sep {
+  color: #525866;
+}
+
+.chrono-gate-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #949BA8;
+  white-space: nowrap;
+}
+
+.chrono-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #22C58B;
+  box-shadow: 0 0 6px #22C58B;
+}
+
+.chrono-gate-status[data-paused="true"] .chrono-status-dot {
+  background: #6B7280;
+  box-shadow: none;
+}
+
+.chrono-sample-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(222, 185, 130, 0.12);
+  border: 1px solid rgba(222, 185, 130, 0.28);
+  color: #DEB982;
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chrono-gate-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.chrono-ctrl-div {
+  width: 1px;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 2px;
+}
+
+.chrono-ctrl-btn {
+  appearance: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #8C929E;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.chrono-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #F4F2ED;
+}
+
+.chrono-ctrl-btn[aria-pressed="true"] {
+  border-color: rgba(222, 185, 130, 0.70);
+  background: rgba(222, 185, 130, 0.18);
+  color: #F4F2ED;
+}
+
+.chrono-ctrl-fit {
+  border-color: rgba(222, 185, 130, 0.52);
+  background: rgba(222, 185, 130, 0.14);
+  color: #F4F2ED;
+}
+
+.chrono-ctrl-dir {
+  color: #DEB982;
+}
+
+.chrono-ctrl-play {
+  border-color: rgba(34, 197, 139, 0.50);
+  background: rgba(34, 197, 139, 0.14);
+  color: #22C58B;
+}
+
+.chrono-ctrl-play[data-paused="true"] {
+  border-color: rgba(232, 62, 92, 0.55);
+  background: rgba(232, 62, 92, 0.18);
+  color: #FF7A90;
+}
+
+.chrono-ctrl-add {
+  border-color: rgba(222, 185, 130, 0.45);
+  background: rgba(222, 185, 130, 0.16);
+  color: #F4F2ED;
+}
+
+.chrono-film-viewport {
+  position: relative;
+  overflow: hidden;
+  background: #050608;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  cursor: pointer;
+}
+
+.chrono-film-viewport::before,
+.chrono-film-viewport::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 66px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.chrono-film-viewport::before {
+  left: 0;
+  background: linear-gradient(to right, #06080B 0%, rgba(6, 8, 11, 0.72) 42%, transparent 100%);
+}
+
+.chrono-film-viewport::after {
+  right: 0;
+  background: linear-gradient(to left, #06080B 0%, rgba(6, 8, 11, 0.72) 42%, transparent 100%);
+}
+
+.chrono-film-track {
+  display: flex;
+  flex: 0 0 auto;
+  width: max-content;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.chrono-film-half {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 7px;
+  position: relative;
+  background: #0D0F14;
+}
+
+.chrono-sprocket {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  background-repeat: repeat-x;
+  background-size: 24px 7px;
+  background-image: linear-gradient(to right, rgba(243, 241, 236, 0.22) 0 11px, transparent 11px 24px);
+  pointer-events: none;
+}
+
+.chrono-sprocket-top { top: 4px; }
+.chrono-sprocket-bot { bottom: 4px; }
+
+.chrono-film-cell {
+  padding: 20px 0 19px 0;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.chrono-edge-top,
+.chrono-edge-bot {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: 0.09em;
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.chrono-edge-top {
+  top: 11px;
+  color: rgba(222, 185, 130, 0.84);
+}
+
+.chrono-edge-bot {
+  bottom: 10px;
+  color: rgba(148, 155, 168, 0.72);
+}
+
+.chrono-edge-stock {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chrono-photo-box {
+  height: var(--chrono-photo-h);
+  width: calc(var(--chrono-photo-h) * var(--chrono-aspect, 0.857));
+  border-radius: 3px;
+  overflow: hidden;
+  position: relative;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65);
+  background: #0A0C10;
+  transition: border-color 180ms ease;
+}
+
+.chrono-photo-box[data-fit-mode="portrait"] {
+  width: calc(var(--chrono-photo-h) * 0.857);
+}
+
+.chrono-film-cell:hover .chrono-photo-box {
+  border-color: rgba(222, 185, 130, 0.86);
+}
+
+.chrono-photo-box img,
+.chrono-photo-box svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  display: block;
+}
+
+/* Lower 3-Column Instrument Deck */
+.chrono-deck-mount {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.chrono-deck {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(280px, 0.94fr) minmax(320px, 1.03fr) minmax(310px, 1.03fr);
+  gap: clamp(12px, 1.25vw, 18px);
+}
+
+.chrono-deck-no-cal {
+  grid-template-columns: minmax(340px, 1.05fr) minmax(340px, 1fr);
+}
+
+.chrono-deck-no-right {
+  grid-template-columns: minmax(300px, 0.95fr) minmax(360px, 1.05fr);
+}
+
+.chrono-deck-center-only {
+  grid-template-columns: minmax(360px, 640px);
+  justify-content: center;
+}
+
+.chrono-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(10px, 1.4vh, 14px);
+}
+
+.chrono-panel {
+  background: var(--ch-surface);
+  border: 1px solid var(--ch-border);
+  box-shadow: var(--ch-shadow), var(--ch-highlight);
+  border-radius: 18px;
+  color: var(--ch-ink);
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  contain: layout style;
+}
+
+/* Column 1: Calendar */
+.chrono-cal-panel {
+  padding: clamp(14px, 1.8vh, 18px) clamp(16px, 1.6vw, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.chrono-cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--ch-hairline);
+  flex-shrink: 0;
+}
+
+.chrono-panel-title {
+  font-size: clamp(17px, 1.45vw, 20px);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ch-ink);
+  white-space: nowrap;
+}
+
+.chrono-cal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.chrono-cal-nav-group {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--ch-border);
+  background: var(--ch-recess-soft);
+}
+
+.chrono-cal-nav-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--ch-ink-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.chrono-cal-nav-btn:hover {
+  background: var(--ch-hover);
+  color: var(--ch-ink);
+}
+
+.chrono-cal-today {
+  color: var(--ch-ink);
+  padding: 0 8px;
+}
+
+.chrono-brass-btn {
+  appearance: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ch-border-strong);
+  background: var(--ch-brass-soft);
+  color: var(--ch-brass);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 140ms ease, transform 120ms ease;
+}
+
+.chrono-brass-btn:hover {
+  filter: brightness(1.1);
+}
+
+.chrono-cal-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+  text-align: center;
+}
+
+.chrono-cal-dow {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ch-ink-muted);
+  padding: 2px 0 4px;
+}
+
+.chrono-cal-dow[data-weekend="true"] {
+  color: var(--ch-ruby);
+}
+
+.chrono-cal-cell {
+  appearance: none;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 28px;
+  border-radius: 9px;
+  background: var(--ch-cal-cell);
+  color: var(--ch-ink);
+  font-family: "Bahnschrift", "Segoe UI Variable Display", inherit;
+  font-size: clamp(13px, 1.1vw, 15px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  position: relative;
+  cursor: pointer;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.chrono-cal-cell:hover {
+  background: var(--ch-hover);
+}
+
+.chrono-cal-cell[data-muted="true"] {
+  background: transparent;
+  opacity: 0.28;
+}
+
+.chrono-cal-cell[data-today="true"] {
+  background: var(--ch-ruby);
+  color: #FFF9F5;
+  font-weight: 700;
+  box-shadow: 0 6px 14px -4px var(--ch-ruby-glow);
+}
+
+.chrono-cal-dot {
+  position: absolute;
+  bottom: 4px;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: var(--ch-brass);
+}
+
+.chrono-cal-cell[data-today="true"] .chrono-cal-dot {
+  background: #FFF9F5;
+}
+
+.chrono-cal-events {
+  padding-top: 8px;
+  border-top: 1px solid var(--ch-hairline);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.chrono-ev-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: var(--ch-recess-soft);
+  border: 1px solid var(--ch-border);
+}
+
+.chrono-ev-chip:hover .cal-event-del {
+  opacity: 1;
+}
+
+/* Column 2: Sculpted Clock + 3 Smart Collections */
+.chrono-clock-panel {
+  flex: 1.85;
+  min-height: 0;
+  padding: clamp(16px, 2.2vh, 24px) clamp(16px, 1.8vw, 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: center;
+  overflow: hidden;
+}
+
+.chrono-clock-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto 0;
+}
+
+.chrono-clock-digits {
+  font-family: var(--lumina-clock-font);
+  font-size: clamp(64px, min(7.4vw, 11.4vh), 108px);
+  font-weight: 300;
+  line-height: 0.96;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ch-ink);
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.chrono-clock-colon {
+  color: var(--ch-brass);
+  font-weight: 200;
+  font-size: 0.82em;
+  margin: 0 0.08em;
+  transform: translateY(-0.07em);
+}
+
+.chrono-clock-date {
+  margin-top: 8px;
+  font-size: clamp(13px, 1.15vw, 15.5px);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--ch-ink-muted);
+  white-space: nowrap;
+}
+
+.chrono-sec-rail {
+  width: 100%;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--ch-hairline);
+  overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.chrono-sec-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ch-brass), var(--ch-ruby));
+  transition: width 320ms linear;
+}
+
+.chrono-love-pill {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 12px;
+  background: var(--ch-recess-soft);
+  border: 1px solid var(--ch-hairline);
+  color: var(--ch-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-size: clamp(12px, 1vw, 13.5px);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.chrono-love-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ch-ruby);
+  box-shadow: 0 0 8px var(--ch-ruby-glow);
+  flex-shrink: 0;
+}
+
+.chrono-love-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.chrono-love-days {
+  font-size: 1.2em;
+  font-weight: 700;
+  color: var(--ch-brass);
+  font-variant-numeric: tabular-nums;
+}
+
+.chrono-love-sep {
+  width: 1px;
+  height: 13px;
+  background: var(--ch-border);
+  flex-shrink: 0;
+}
+
+.chrono-love-hms {
+  color: var(--ch-ink-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.chrono-anniv-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ch-brass-soft);
+  border: 1px solid var(--ch-border-strong);
+  color: var(--ch-brass);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+/* Center Lower: 3 Smart Collection Cards + Any Custom Folders */
+.chrono-collections-grid {
+  flex: 1;
+  min-height: 108px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 0.9vw, 12px);
+}
+
+.chrono-collections-grid[data-dense="true"] {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  overflow-y: auto;
+}
+
+.chrono-drawer-card {
+  appearance: none;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  text-align: center;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 180ms var(--desk-ease), border-color 180ms ease, background-color 180ms ease;
+}
+
+.chrono-drawer-card:hover {
+  transform: translateY(-2.5px);
+  border-color: var(--ch-border-strong);
+  background: var(--ch-surface);
+}
+
+.chrono-drawer-icon {
+  width: clamp(42px, 5.2vh, 56px);
+  height: clamp(42px, 5.2vh, 56px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.28));
+  transition: transform 180ms var(--desk-ease);
+}
+
+.chrono-drawer-card:hover .chrono-drawer-icon {
+  transform: scale(1.06);
+}
+
+.chrono-drawer-icon svg,
+.chrono-drawer-icon img {
+  width: 92%;
+  height: 92%;
+  object-fit: contain;
+}
+
+.chrono-drawer-title {
+  font-size: clamp(11.5px, 0.95vw, 13px);
+  font-weight: 600;
+  color: var(--ch-ink);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Column 3: Favorite Apps (3x2) & All Apps Preview (4x2) */
+.chrono-apps-panel {
+  flex: 1;
+  min-height: 0;
+  padding: clamp(11px, 1.4vh, 15px) clamp(14px, 1.4vw, 18px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+}
+
+.chrono-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.chrono-card-title {
+  font-size: clamp(13.5px, 1.15vw, 15.5px);
+  font-weight: 700;
+  color: var(--ch-ink);
+}
+
+.chrono-icon-btn {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--ch-border);
+  background: var(--ch-recess-soft);
+  color: var(--ch-ink-muted);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.chrono-icon-btn:hover {
+  background: var(--ch-hover);
+  border-color: var(--ch-border-strong);
+  color: var(--ch-ink);
+}
+
+.chrono-brass-pill {
+  appearance: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ch-border-strong);
+  background: var(--ch-brass-soft);
+  color: var(--ch-brass);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 140ms ease;
+}
+
+.chrono-brass-pill:hover {
+  filter: brightness(1.1);
+}
+
+.chrono-fav-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.chrono-all-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.chrono-app-bay {
+  appearance: none;
+  border: 1px solid var(--ch-hairline);
+  background: var(--ch-recess-soft);
+  border-radius: 12px;
+  padding: 6px 4px;
+  color: var(--ch-ink);
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  cursor: pointer;
+  transition: transform 180ms var(--desk-ease), border-color 180ms ease, background-color 180ms ease;
+}
+
+.chrono-app-bay:hover {
+  transform: translateY(-2.5px);
+  border-color: var(--ch-border-strong);
+  background: var(--ch-hover);
+}
+
+.chrono-app-ico {
+  width: clamp(32px, 4.4vh, 44px);
+  height: clamp(32px, 4.4vh, 44px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.28));
+  transition: transform 180ms var(--desk-ease);
+}
+
+.chrono-app-ico-sm {
+  width: clamp(28px, 3.8vh, 38px);
+  height: clamp(28px, 3.8vh, 38px);
+}
+
+.chrono-app-bay:hover .chrono-app-ico {
+  transform: scale(1.06);
+}
+
+.chrono-app-ico img,
+.chrono-app-ico svg {
+  width: 94%;
+  height: 94%;
+  object-fit: contain;
+}
+
+.chrono-app-name {
+  font-size: clamp(10.5px, 0.85vw, 12px);
+  font-weight: 500;
+  color: var(--ch-ink);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chrono-app-name-sm {
+  font-size: clamp(9.5px, 0.78vw, 11px);
+  color: var(--ch-ink-muted);
+}
+
+/* Harmonized Context Menu & Toast for Chrono-Silver */
+.desktop-stage[data-template="chrono-silver"] .desk-ctx-menu {
+  background: rgba(252, 252, 250, 0.96);
+  border-color: rgba(20, 24, 32, 0.14);
+  box-shadow: 0 20px 44px rgba(20, 24, 32, 0.18), inset 0 1px 0 #FFFFFF;
+}
+
+.desktop-stage[data-template="chrono-silver"] .desk-ctx-label {
+  color: #5F6673;
+}
+
+.desktop-stage[data-template="chrono-silver"] .desk-ctx-item {
+  color: #16191F;
+}
+
+.desktop-stage[data-template="chrono-silver"] .desk-ctx-item:hover {
+  background: rgba(166, 120, 60, 0.14);
+}
+
+.desktop-stage[data-template="chrono-silver"] .desk-ctx-sep {
+  background: rgba(20, 24, 32, 0.10);
+}
+
+.desktop-stage[data-template="chrono-silver"] .desk-toast {
+  background: rgba(252, 252, 250, 0.96);
+  border-color: rgba(166, 120, 60, 0.34);
+  color: #16191F;
+  box-shadow: 0 12px 28px rgba(20, 24, 32, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chrono-film-track {
+    animation: none !important;
+  }
+}

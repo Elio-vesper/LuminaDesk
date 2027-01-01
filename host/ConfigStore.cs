@@ -118,6 +118,7 @@ public sealed class ConfigStore
             },
             ["desktop"] = new JsonObject
             {
+                ["template"] = "classic",
                 ["showClock"] = true,
                 ["showCalendar"] = true,
                 ["locked"] = false,
@@ -140,6 +141,8 @@ public sealed class ConfigStore
                     ["scale"] = 1.0,
                     ["paused"] = false,
                     ["pauseOnFullscreen"] = true,
+                    ["fitMode"] = "natural",
+                    ["reverse"] = false,
                     ["watchFolder"] = "",
                     ["photos"] = new JsonArray(),
                 },
@@ -219,6 +222,7 @@ public sealed class ConfigStore
         {
             desk = new JsonObject
             {
+                ["template"] = "classic",
                 ["showClock"] = true,
                 ["showCalendar"] = true,
                 ["locked"] = false,
@@ -232,6 +236,10 @@ public sealed class ConfigStore
         if (root["appearance"] is JsonObject app && app["uiFont"] is null)
         {
             app["uiFont"] = "";
+        }
+        if (desk["template"] is null)
+        {
+            desk["template"] = "classic";
         }
         if (desk["locked"] is null)
         {
@@ -266,13 +274,17 @@ public sealed class ConfigStore
                 ["scale"] = 1.0,
                 ["paused"] = false,
                 ["pauseOnFullscreen"] = true,
+                ["fitMode"] = "natural",
+                ["reverse"] = false,
                 ["watchFolder"] = "",
                 ["photos"] = new JsonArray(),
             };
         }
-        else if (desk["filmstrip"] is JsonObject existingFs && existingFs["atmosphere"] is null)
+        else if (desk["filmstrip"] is JsonObject existingFs)
         {
-            existingFs["atmosphere"] = "default";
+            if (existingFs["atmosphere"] is null) existingFs["atmosphere"] = "default";
+            if (existingFs["fitMode"] is null) existingFs["fitMode"] = "natural";
+            if (existingFs["reverse"] is null) existingFs["reverse"] = false;
         }
         if (desk["importantDays"] is not JsonArray)
         {

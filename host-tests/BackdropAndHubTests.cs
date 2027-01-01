@@ -361,4 +361,24 @@ public class BackdropAndHubTests
         Assert.Equal(StateHub.BuildDockItemsSignature(listA), StateHub.BuildDockItemsSignature(listSame));
         Assert.NotEqual(StateHub.BuildDockItemsSignature(listA), StateHub.BuildDockItemsSignature(listChanged));
     }
+
+    [Fact]
+    public void StateHub_ResolveDesktopBackdropState_UsesOpaqueTitaniumForChronoTemplatesAndKeepsClassicBehavior()
+    {
+        var obs = StateHub.ResolveDesktopBackdropState("chrono-obsidian", filmEnabled: false, hasPhotos: false, atmosphere: "default");
+        Assert.True(obs.Opaque);
+        Assert.Equal(System.Drawing.Color.FromArgb(255, 14, 17, 23), obs.SolidBg);
+
+        var silver = StateHub.ResolveDesktopBackdropState("chrono-silver", filmEnabled: false, hasPhotos: false, atmosphere: "default");
+        Assert.True(silver.Opaque);
+        Assert.Equal(System.Drawing.Color.FromArgb(255, 230, 232, 228), silver.SolidBg);
+
+        var classicTransparent = StateHub.ResolveDesktopBackdropState("classic", filmEnabled: false, hasPhotos: false, atmosphere: "default");
+        Assert.False(classicTransparent.Opaque);
+        Assert.Null(classicTransparent.SolidBg);
+
+        var classicSky = StateHub.ResolveDesktopBackdropState("classic", filmEnabled: true, hasPhotos: true, atmosphere: "sky-azure");
+        Assert.True(classicSky.Opaque);
+        Assert.Equal(System.Drawing.Color.FromArgb(255, 139, 208, 255), classicSky.SolidBg);
+    }
 }

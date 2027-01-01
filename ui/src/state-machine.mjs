@@ -1,6 +1,7 @@
 import {
   ALL_ATMOSPHERE_IDS,
   CLOCK_STYLE_PRESETS,
+  normalizeDesktopTemplate,
 } from "./desktop-filmstrip.mjs";
 import { resolveLocale } from "./i18n.mjs";
 import { BUILTIN_NOTIF_PRESETS, pickAccentColor } from "./message-parser.mjs";
@@ -46,6 +47,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     hideNativeTaskbar: false,
   }),
     desktop: Object.freeze({
+      template: "classic",
       showClock: true,
       showCalendar: true,
       locked: false,
@@ -66,6 +68,8 @@ export const DEFAULT_CONFIG = Object.freeze({
         scale: 1.0,
         paused: false,
         pauseOnFullscreen: true,
+        fitMode: "natural",
+        reverse: false,
         watchFolder: "",
         photos: Object.freeze([]),
       }),
@@ -207,6 +211,7 @@ export function normalizeConfig(raw) {
         typeof rawMods.hideNativeTaskbar === "boolean" ? rawMods.hideNativeTaskbar : false,
     },
     desktop: {
+      template: normalizeDesktopTemplate(rawDesk.template),
       showClock: typeof rawDesk.showClock === "boolean" ? rawDesk.showClock : true,
       showCalendar: typeof rawDesk.showCalendar === "boolean" ? rawDesk.showCalendar : true,
       locked: typeof rawDesk.locked === "boolean" ? rawDesk.locked : false,
@@ -237,6 +242,8 @@ export function normalizeConfig(raw) {
           typeof rawDesk.filmstrip?.pauseOnFullscreen === "boolean"
             ? rawDesk.filmstrip.pauseOnFullscreen
             : true,
+        fitMode: rawDesk.filmstrip?.fitMode === "portrait" ? "portrait" : "natural",
+        reverse: Boolean(rawDesk.filmstrip?.reverse),
         watchFolder:
           typeof rawDesk.filmstrip?.watchFolder === "string"
             ? rawDesk.filmstrip.watchFolder.trim()

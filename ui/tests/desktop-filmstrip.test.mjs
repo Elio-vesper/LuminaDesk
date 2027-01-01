@@ -3,11 +3,15 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   CLOCK_STYLE_PRESETS,
+  DESKTOP_TEMPLATE_PRESETS,
   FILMSTRIP_ATMO_PRESETS,
   FILMSTRIP_STYLE_PRESETS,
+  buildChronoFilmstripHtml,
   buildFilmstripLayerHtml,
   computeLoveElapsed,
   isBrightAtmosphere,
+  isChronoTemplate,
+  normalizeDesktopTemplate,
   resolveClockFontStack,
   resolveUiFontStack,
   resolveFilmstripPaused,
@@ -207,4 +211,73 @@ test("high-refresh driver retains a wall-clock fallback independent from focus",
   assert.match(main, /setTimeout\(onTimer, rafStalled \? 8 : 32\)/);
   assert.match(main, /motionClock\.elapsed\(now\)/);
   assert.match(main, /filmstrip\.motionSample/);
+});
+
+test("desktop template schema defaults to classic and sanitizes Chrono-Atelier Obsidian and Silver finishes", () => {
+  assert.equal(DEFAULT_CONFIG.desktop.template, "classic");
+  assert.equal(DEFAULT_CONFIG.desktop.filmstrip.fitMode, "natural");
+  assert.equal(DEFAULT_CONFIG.desktop.filmstrip.reverse, false);
+  assert.deepEqual(Object.keys(DESKTOP_TEMPLATE_PRESETS), ["classic", "chrono-obsidian", "chrono-silver"]);
+
+  assert.equal(normalizeDesktopTemplate(undefined), "classic");
+  assert.equal(normalizeDesktopTemplate("bogus-theme"), "classic");
+  assert.equal(normalizeDesktopTemplate("chrono-obsidian"), "chrono-obsidian");
+  assert.equal(normalizeDesktopTemplate("chrono-silver"), "chrono-silver");
+  assert.equal(isChronoTemplate("classic"), false);
+  assert.equal(isChronoTemplate("chrono-obsidian"), true);
+  assert.equal(isChronoTemplate("chrono-silver"), true);
+
+  const legacy = normalizeConfig({ desktop: { showClock: true } });
+  assert.equal(legacy.desktop.template, "classic");
+  assert.equal(legacy.desktop.filmstrip.fitMode, "natural");
+  assert.equal(legacy.desktop.filmstrip.reverse, false);
+
+  const obs = normalizeConfig({
+    desktop: {
+      template: "chrono-obsidian",
+      filmstrip: { fitMode: "portrait", reverse: true },
+    },
+  });
+  assert.equal(obs.desktop.template, "chrono-obsidian");
+  assert.equal(obs.desktop.filmstrip.fitMode, "portrait");
+  assert.equal(obs.desktop.filmstrip.reverse, true);
+
+  const bad = normalizeConfig({
+    desktop: {
+      template: "invalid",
+      filmstrip: { fitMode: "stretch", reverse: 0 },
+    },
+  });
+  assert.equal(bad.desktop.template, "classic");
+  assert.equal(bad.desktop.filmstrip.fitMode, "natural");
+  assert.equal(bad.desktop.filmstrip.reverse, false);
+});
+
+test("buildChronoFilmstripHtml renders sample reel when empty and auto-aspect real photos with controls", () => {
+  const sampleHtml = buildChronoFilmstripHtml({ photos: [] }, "https://filmstrip.lumina.local/", "zh-CN", false);
+  assert.match(sampleHtml, /chrono-sample-pill/);
+  assert.match(sampleHtml, /chrono-film-track/);
+  assert.match(sampleHtml, /data-act="chrono-toggle-fit"/);
+  assert.match(sampleHtml, /data-act="chrono-set-speed"/);
+  assert.match(sampleHtml, /data-act="chrono-flip-dir"/);
+  assert.match(sampleHtml, /data-act="ctx-film-pause"/);
+  assert.match(sampleHtml, /data-act="ctx-film-add"/);
+  assert.match(sampleHtml, /data-film-dir="left"/);
+
+  const realHtml = buildChronoFilmstripHtml(
+    {
+      fitMode: "portrait",
+      reverse: true,
+      speed: 2,
+      photos: [{ fileName: "selfie_01.jpg" }],
+    },
+    "https://filmstrip.lumina.local/",
+    "en-US",
+    false,
+  );
+  assert.doesNotMatch(realHtml, /chrono-sample-pill/);
+  assert.match(realHtml, /https:\/\/filmstrip\.lumina\.local\/selfie_01\.jpg/);
+  assert.match(realHtml, /class="chrono-photo-img"/);
+  assert.match(realHtml, /data-fit-mode="portrait"/);
+  assert.match(realHtml, /data-film-dir="right"/);
 });
