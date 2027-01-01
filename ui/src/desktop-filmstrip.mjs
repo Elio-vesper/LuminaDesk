@@ -1,5 +1,41 @@
 // Pure shared helpers for Dynamic Filmstrip Backdrop, Independent Clock Typography,
-// Global UI Font Application, and Live Relationship Counter.
+// Global UI Font Application, Desktop Template Registry, and Live Relationship Counter.
+
+import { t } from "./i18n.mjs";
+
+export const DESKTOP_TEMPLATE_IDS = Object.freeze([
+  "classic",
+  "chrono-obsidian",
+  "chrono-silver",
+]);
+
+export const DESKTOP_TEMPLATE_PRESETS = Object.freeze({
+  classic: Object.freeze({
+    id: "classic",
+    nameKey: "tplClassicName",
+    hintKey: "tplClassicHint",
+  }),
+  "chrono-obsidian": Object.freeze({
+    id: "chrono-obsidian",
+    nameKey: "tplChronoObsidianName",
+    hintKey: "tplChronoObsidianHint",
+  }),
+  "chrono-silver": Object.freeze({
+    id: "chrono-silver",
+    nameKey: "tplChronoSilverName",
+    hintKey: "tplChronoSilverHint",
+  }),
+});
+
+export function normalizeDesktopTemplate(value) {
+  const clean = String(value || "").trim();
+  return DESKTOP_TEMPLATE_IDS.includes(clean) ? clean : "classic";
+}
+
+export function isChronoTemplate(value) {
+  const tpl = normalizeDesktopTemplate(value);
+  return tpl === "chrono-obsidian" || tpl === "chrono-silver";
+}
 
 export const CLOCK_STYLE_PRESETS = Object.freeze({
   "sky-crystal": Object.freeze({
@@ -450,5 +486,197 @@ export function buildFilmstripLayerHtml(filmstripCfg, baseUrl = "https://filmstr
     </div>
     <div class="film-wide-scrim"></div>
     <div class="film-grain"></div>
+  `;
+}
+
+const CHRONO_SAMPLE_FRAMES = Object.freeze([
+  {
+    code: "10A",
+    stock: "PORTRA 400",
+    aspect: 0.89,
+    svg: `<svg viewBox="0 0 360 225" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="cafr1" x1="0" y1="0" x2="0.8" y2="1"><stop offset="0%" stop-color="#2D6EB5"/><stop offset="48%" stop-color="#8BC4EE"/><stop offset="100%" stop-color="#F5DFD6"/></linearGradient><radialGradient id="cafr1s" cx="76%" cy="24%" r="46%"><stop offset="0%" stop-color="#FFFDF5" stop-opacity="0.96"/><stop offset="100%" stop-color="#FFFDF5" stop-opacity="0"/></radialGradient></defs><rect width="360" height="225" fill="url(#cafr1)"/><rect width="360" height="225" fill="url(#cafr1s)"/><ellipse cx="82" cy="160" rx="122" ry="44" fill="#FFFFFF" opacity="0.72"/><ellipse cx="248" cy="170" rx="146" ry="50" fill="#FFFFFF" opacity="0.84"/><path d="M0 186 Q110 158 216 176 T360 166 L360 225 L0 225 Z" fill="#1E3A5F" opacity="0.28"/><circle cx="272" cy="54" r="18" fill="#FFFFFF" opacity="0.78"/></svg>`,
+  },
+  {
+    code: "11A",
+    stock: "PORTRA 400",
+    aspect: 1.2,
+    svg: `<svg viewBox="0 0 360 225" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="cafr2" x1="0" y1="0" x2="0.2" y2="1"><stop offset="0%" stop-color="#1E2949"/><stop offset="38%" stop-color="#8E4469"/><stop offset="68%" stop-color="#E47E5E"/><stop offset="100%" stop-color="#F7C788"/></linearGradient><radialGradient id="cafr2s" cx="54%" cy="62%" r="36%"><stop offset="0%" stop-color="#FFF4D6" stop-opacity="0.96"/><stop offset="100%" stop-color="#FDBA74" stop-opacity="0"/></radialGradient></defs><rect width="360" height="225" fill="url(#cafr2)"/><rect width="360" height="225" fill="url(#cafr2s)"/><circle cx="194" cy="138" r="26" fill="#FFF7DF" opacity="0.94"/><rect y="148" width="360" height="77" fill="#141827" opacity="0.72"/><ellipse cx="194" cy="160" rx="68" ry="4.5" fill="#FDE68A" opacity="0.78"/><ellipse cx="194" cy="174" rx="44" ry="3" fill="#FDBA74" opacity="0.56"/></svg>`,
+  },
+  {
+    code: "12A",
+    stock: "CINESTILL 800T",
+    aspect: 0.89,
+    svg: `<svg viewBox="0 0 360 225" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="cafr3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0A1228"/><stop offset="52%" stop-color="#1D356A"/><stop offset="100%" stop-color="#603D7D"/></linearGradient></defs><rect width="360" height="225" fill="url(#cafr3)"/><circle cx="54" cy="38" r="1.5" fill="#FFF"/><circle cx="122" cy="26" r="1.2" fill="#FFF"/><circle cx="204" cy="46" r="1.8" fill="#FFF"/><circle cx="296" cy="34" r="1.6" fill="#FFF"/><circle cx="232" cy="136" r="40" fill="#F59E0B" opacity="0.32"/><circle cx="114" cy="152" r="32" fill="#38BDF8" opacity="0.28"/><path d="M0 168 L48 148 L88 164 L138 134 L188 160 L242 142 L298 158 L360 146 L360 225 L0 225 Z" fill="#070B14" opacity="0.82"/></svg>`,
+  },
+  {
+    code: "13A",
+    stock: "FUJI PRO 400H",
+    aspect: 1.2,
+    svg: `<svg viewBox="0 0 360 225" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="cafr4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#D9729D"/><stop offset="50%" stop-color="#F6CDD6"/><stop offset="100%" stop-color="#76A4DF"/></linearGradient></defs><rect width="360" height="225" fill="url(#cafr4)"/><circle cx="116" cy="86" r="38" fill="#FFF5F7" opacity="0.58"/><circle cx="256" cy="64" r="22" fill="#FFF5F7" opacity="0.4"/><path d="M0 162 Q92 126 196 156 T360 138 L360 225 L0 225 Z" fill="#3F2E56" opacity="0.45"/><path d="M0 186 Q126 158 248 182 T360 172 L360 225 L0 225 Z" fill="#231936" opacity="0.65"/></svg>`,
+  },
+  {
+    code: "14A",
+    stock: "KODAK GOLD",
+    aspect: 0.89,
+    svg: `<svg viewBox="0 0 360 225" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="cafr5" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0%" stop-color="#5B3B2B"/><stop offset="48%" stop-color="#B87A4B"/><stop offset="100%" stop-color="#EED1A5"/></linearGradient></defs><rect width="360" height="225" fill="url(#cafr5)"/><path d="M40 0 L165 0 L260 225 L115 225 Z" fill="#FFF8E7" opacity="0.18"/><circle cx="132" cy="88" r="46" fill="#FEF3C7" opacity="0.44"/><circle cx="242" cy="116" r="34" fill="#FDE68A" opacity="0.34"/><path d="M0 176 Q140 152 270 174 T360 162 L360 225 L0 225 Z" fill="#2A1B14" opacity="0.62"/></svg>`,
+  },
+  {
+    code: "15A",
+    stock: "CELADON 200",
+    aspect: 1.2,
+    svg: `<svg viewBox="0 0 360 225" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="cafr6" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#E7E1D6"/><stop offset="56%" stop-color="#C2D2CC"/><stop offset="100%" stop-color="#6F908C"/></linearGradient></defs><rect width="360" height="225" fill="url(#cafr6)"/><circle cx="268" cy="62" r="21" fill="#D14949" opacity="0.82"/><path d="M0 148 Q78 96 164 128 T316 110 L360 124 L360 225 L0 225 Z" fill="#4C6E6B" opacity="0.58"/><path d="M0 178 Q106 134 218 164 T360 148 L360 225 L0 225 Z" fill="#253A3C" opacity="0.78"/></svg>`,
+  },
+]);
+
+const CHRONO_STOCK_LABELS = Object.freeze([
+  "PORTRA 400",
+  "FUJI 200",
+  "CINESTILL 800T",
+  "PRO 400H",
+  "KODAK GOLD",
+  "35MM FILM",
+]);
+
+export function buildChronoFilmstripHeaderHtml(filmstripCfg, locale = "zh-CN", effectivePaused = false) {
+  const fs = filmstripCfg || {};
+  const photos = Array.isArray(fs.photos) ? fs.photos : [];
+  const fitMode = fs.fitMode === "portrait" ? "portrait" : "natural";
+  const speed = Math.max(0.4, Math.min(2.2, Number(fs.speed) || 1.0));
+  const paused = Boolean(effectivePaused || fs.paused);
+  const speedLabel = `${Number(speed.toFixed(1))}×`;
+  const speedChoices = [0.5, 1, 2];
+
+  return `
+    <div class="chrono-gate-bar">
+      <div class="chrono-gate-left">
+        <span class="chrono-badge-35">35MM</span>
+        <span class="chrono-gate-title">${fsEsc(t(locale, "chronoFilmTitle"))}</span>
+        <span class="chrono-gate-sep" aria-hidden="true">|</span>
+        <span class="chrono-gate-status" data-paused="${paused ? "true" : "false"}">
+          <span class="chrono-status-dot" aria-hidden="true"></span>
+          <span>${fsEsc(paused ? t(locale, "chronoFilmPaused") : `${t(locale, "chronoFilmGliding")} ${speedLabel}`)}</span>
+        </span>
+        ${photos.length === 0 ? `<span class="chrono-sample-pill">${fsEsc(t(locale, "chronoFilmSampleTag"))}</span>` : ""}
+      </div>
+      <div class="chrono-gate-controls">
+        <button
+          type="button"
+          class="chrono-ctrl-btn chrono-ctrl-fit"
+          data-act="chrono-toggle-fit"
+          title="${fsEsc(t(locale, "chronoFilmFitTip"))}"
+        >${fsEsc(t(locale, fitMode === "portrait" ? "chronoFilmFitPortrait" : "chronoFilmFitNatural"))}</button>
+        <span class="chrono-ctrl-div" aria-hidden="true"></span>
+        ${speedChoices
+          .map((sp) => {
+            const active = Math.abs(speed - sp) < 0.16;
+            return `<button type="button" class="chrono-ctrl-btn" data-act="chrono-set-speed" data-speed="${sp}" aria-pressed="${active ? "true" : "false"}">${sp}×</button>`;
+          })
+          .join("")}
+        <button
+          type="button"
+          class="chrono-ctrl-btn chrono-ctrl-dir"
+          data-act="chrono-flip-dir"
+          title="${fsEsc(t(locale, "chronoFilmDirTip"))}"
+        >⇄</button>
+        <button
+          type="button"
+          class="chrono-ctrl-btn chrono-ctrl-play"
+          data-act="ctx-film-pause"
+          data-paused="${paused ? "true" : "false"}"
+        >${fsEsc(t(locale, paused ? "chronoFilmResumeBtn" : "chronoFilmPauseBtn"))}</button>
+        <button
+          type="button"
+          class="chrono-ctrl-btn chrono-ctrl-add"
+          data-act="ctx-film-add"
+        >${fsEsc(t(locale, "chronoFilmAddBtn"))}</button>
+      </div>
+    </div>
+  `;
+}
+
+export function buildChronoFilmstripHtml(
+  filmstripCfg,
+  baseUrl = "https://filmstrip.lumina.local/",
+  locale = "zh-CN",
+  effectivePaused = false,
+) {
+  const fs = filmstripCfg || {};
+  const photos = Array.isArray(fs.photos) ? fs.photos : [];
+  const fitMode = fs.fitMode === "portrait" ? "portrait" : "natural";
+  const reverse = Boolean(fs.reverse);
+  const dir = reverse ? "right" : "left";
+  const animName = reverse ? "luminaFilmScrollRight" : "luminaFilmScrollLeft";
+  const dur = 44;
+
+  const urls = photos
+    .map((p) => {
+      if (typeof p === "string") return p;
+      if (p?.url) return String(p.url);
+      if (p?.fileName) return `${baseUrl}${encodeURIComponent(String(p.fileName))}`;
+      return "";
+    })
+    .filter(Boolean);
+
+  let halfCells = "";
+  if (urls.length > 0) {
+    const minFrames = Math.max(urls.length, 8);
+    const items = [];
+    for (let i = 0; i < minFrames; i++) {
+      const src = urls[i % urls.length];
+      const code = `${10 + (i % 36)}A`;
+      const stock = CHRONO_STOCK_LABELS[i % CHRONO_STOCK_LABELS.length];
+      const defaultAspect = fitMode === "portrait" ? "0.857" : "0.82";
+      items.push(`
+        <div class="chrono-film-cell">
+          <div class="chrono-edge-top"><span>▸ ${code}</span><span class="chrono-edge-stock">${stock}</span></div>
+          <div class="chrono-photo-box" data-fit-mode="${fitMode}" style="--chrono-aspect:${defaultAspect};">
+            <img class="chrono-photo-img" src="${fsEsc(src)}" alt="" decoding="async" draggable="false" />
+          </div>
+          <div class="chrono-edge-bot"><span>35MM</span><span>${code}</span></div>
+        </div>
+      `);
+    }
+    halfCells = items.join("");
+  } else {
+    const items = [];
+    for (let i = 0; i < 8; i++) {
+      const sample = CHRONO_SAMPLE_FRAMES[i % CHRONO_SAMPLE_FRAMES.length];
+      const aspect = fitMode === "portrait" ? 0.857 : sample.aspect;
+      items.push(`
+        <div class="chrono-film-cell">
+          <div class="chrono-edge-top"><span>▸ ${sample.code}</span><span class="chrono-edge-stock">${sample.stock}</span></div>
+          <div class="chrono-photo-box" data-fit-mode="${fitMode}" style="--chrono-aspect:${aspect};">
+            ${sample.svg}
+          </div>
+          <div class="chrono-edge-bot"><span>35MM</span><span>${sample.code}</span></div>
+        </div>
+      `);
+    }
+    halfCells = items.join("");
+  }
+
+  const halfMarkup = `
+    <div class="chrono-film-half">
+      <div class="chrono-sprocket chrono-sprocket-top" aria-hidden="true"></div>
+      ${halfCells}
+      <div class="chrono-sprocket chrono-sprocket-bot" aria-hidden="true"></div>
+    </div>
+  `;
+
+  return `
+    ${buildChronoFilmstripHeaderHtml(fs, locale, effectivePaused)}
+    <div
+      class="chrono-film-viewport"
+      data-act="ctx-film-pause"
+      title="${fsEsc(t(locale, "chronoFilmClickTip"))}"
+    >
+      <div
+        class="film-track chrono-film-track"
+        data-film-anim="${animName}"
+        data-film-dir="${dir}"
+        data-film-dur="${dur}"
+        style="--film-anim:${animName};--film-dur:${dur}s;"
+      >${halfMarkup}${halfMarkup}</div>
+    </div>
   `;
 }

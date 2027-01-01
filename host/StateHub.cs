@@ -1542,15 +1542,25 @@ public sealed class StateHub : ApplicationContext
         return _config["modules"]?[key]?.GetValue<bool>() ?? fallback;
     }
 
-    private (bool Opaque, Color? SolidBg) ComputeDesktopBackdropState()
+    internal static (bool Opaque, Color? SolidBg) ResolveDesktopBackdropState(
+        string? template,
+        bool filmEnabled,
+        bool hasPhotos,
+        string? atmosphere)
     {
-        var fs = _config["desktop"]?["filmstrip"];
-        bool enabled = fs?["enabled"]?.GetValue<bool>() ?? false;
-        bool hasPhotos = fs?["photos"] is JsonArray ph && ph.Count > 0;
-        bool opaque = enabled && hasPhotos;
+        if (template == "chrono-obsidian")
+        {
+            return (true, Color.FromArgb(255, 14, 17, 23));
+        }
+        if (template == "chrono-silver")
+        {
+            return (true, Color.FromArgb(255, 230, 232, 228));
+        }
+
+        bool opaque = filmEnabled && hasPhotos;
         if (!opaque) return (false, null);
 
-        string atmo = fs?["atmosphere"]?.GetValue<string>() ?? "default";
+        string atmo = atmosphere ?? "default";
         Color bg = atmo switch
         {
             "sky-azure" => Color.FromArgb(255, 139, 208, 255),
@@ -1560,6 +1570,17 @@ public sealed class StateHub : ApplicationContext
             _ => Color.FromArgb(255, 12, 16, 28),
         };
         return (true, bg);
+    }
+
+    private (bool Opaque, Color? SolidBg) ComputeDesktopBackdropState()
+    {
+        var desk = _config["desktop"];
+        string? template = desk?["template"]?.GetValue<string>();
+        var fs = desk?["filmstrip"];
+        bool enabled = fs?["enabled"]?.GetValue<bool>() ?? false;
+        bool hasPhotos = fs?["photos"] is JsonArray ph && ph.Count > 0;
+        string? atmo = fs?["atmosphere"]?.GetValue<string>();
+        return ResolveDesktopBackdropState(template, enabled, hasPhotos, atmo);
     }
 
     internal static bool ShouldHideNativeIcons(bool surfaceReady, bool canvasEnabled, bool attached, bool requested)

@@ -1,9 +1,12 @@
 import {
   CLOCK_STYLE_PRESETS,
   CURATED_CLOCK_FONTS,
+  DESKTOP_TEMPLATE_PRESETS,
   FILMSTRIP_ATMO_PRESETS,
   FILMSTRIP_STYLE_PRESETS,
   applyGlobalUiFont,
+  isChronoTemplate,
+  normalizeDesktopTemplate,
 } from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { BUILTIN_NOTIF_PRESETS, pickAccentColor } from "./message-parser.mjs";
@@ -263,6 +266,8 @@ export async function bootSettingsApp() {
   function renderModulesSection(locale) {
     const mods = state.config.modules;
     const desk = state.config.desktop;
+    const desktopTemplate = normalizeDesktopTemplate(desk.template);
+    const chronoActive = isChronoTemplate(desktopTemplate);
     const desktopMat = state.config.appearance.desktopMaterial || "transparent";
     const desktopMats = [
       { id: "transparent", nameKey: "matTransparent", hintKey: "matTransparentHint" },
@@ -291,8 +296,25 @@ export async function bootSettingsApp() {
 
     return `
       <h1 class="set-page-title">${esc(t(locale, "secModules"))}</h1>
-      <p class="set-hint">${esc(t(locale, "desktopDragHint"))}</p>
+      <p class="set-hint">${esc(t(locale, chronoActive ? "desktopChronoHint" : "desktopDragHint"))}</p>
 
+      <div>
+        <div class="set-sec-title">${esc(t(locale, "desktopTemplateHeading"))}</div>
+        <div class="set-mat-grid">
+          ${Object.values(DESKTOP_TEMPLATE_PRESETS)
+            .map(
+              (tpl) => `
+                <button type="button" class="set-mat-btn" data-act="set-desktop-template" data-val="${tpl.id}" aria-pressed="${desktopTemplate === tpl.id ? "true" : "false"}">
+                  <span class="set-mat-name">${esc(t(locale, tpl.nameKey))}</span>
+                  <span class="set-mat-hint">${esc(t(locale, tpl.hintKey))}</span>
+                </button>
+              `,
+            )
+            .join("")}
+        </div>
+      </div>
+
+      ${chronoActive ? "" : `
       <div>
         <div class="set-sec-title">${esc(t(locale, "desktopMaterialHeading"))}</div>
         <div class="set-mat-grid">
@@ -319,7 +341,7 @@ export async function bootSettingsApp() {
             </div>
           </div>
         </div>
-      ` : ""}
+      ` : ""}`}
 
       <div class="set-card">
         <div class="set-row">
@@ -338,6 +360,7 @@ export async function bootSettingsApp() {
         </div>
       </div>
 
+      ${chronoActive ? "" : `
       <div>
         <div class="set-sec-title">${esc(t(locale, "clockStyleHeading"))}</div>
         <div class="set-mat-grid">
@@ -352,7 +375,7 @@ export async function bootSettingsApp() {
             )
             .join("")}
         </div>
-      </div>
+      </div>`}
 
       <div class="set-card">
         <div class="set-row">
@@ -376,6 +399,7 @@ export async function bootSettingsApp() {
         </div>
       </div>
 
+      ${chronoActive ? "" : `
       <div class="set-card">
         <div class="set-row">
           <div class="set-row-text">
@@ -391,7 +415,7 @@ export async function bootSettingsApp() {
           </div>
           <button type="button" class="set-btn set-btn-primary" data-act="reset-layout">${esc(t(locale, state.layoutResetFeedback ? "desktopResetDone" : "desktopResetBtn"))}</button>
         </div>
-      </div>
+      </div>`}
 
       <div class="set-card">
         ${switches
@@ -920,6 +944,12 @@ export async function bootSettingsApp() {
       }
     } else if (act === "reset-appearance") {
       scheduleSave({ ...state.config, appearance: { ...DEFAULT_CONFIG.appearance } });
+      renderFull();
+    } else if (act === "set-desktop-template") {
+      scheduleSave({
+        ...state.config,
+        desktop: { ...state.config.desktop, template: normalizeDesktopTemplate(btn.dataset.val) },
+      });
       renderFull();
     } else if (act === "set-desktop-mat") {
       updateAppearance({ desktopMaterial: btn.dataset.val });

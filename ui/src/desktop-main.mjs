@@ -14,9 +14,13 @@ import {
 } from "./desktop-layout.mjs";
 import {
   applyGlobalUiFont,
+  buildChronoFilmstripHeaderHtml,
+  buildChronoFilmstripHtml,
   buildFilmstripLayerHtml,
   computeLoveElapsed,
   isBrightAtmosphere,
+  isChronoTemplate,
+  normalizeDesktopTemplate,
   resolveClockFontStack,
   resolveFilmstripPaused,
   createFilmstripMotionClock,
@@ -41,12 +45,54 @@ function esc(v) {
     .replace(/'/g, "&#39;");
 }
 
-function applyDesktopTheme(rootEl, desktopMaterial, transparentInk = "light") {
+function applyDesktopTheme(rootEl, desktopMaterial, transparentInk = "light", desktopTemplate = "classic") {
+  const tpl = normalizeDesktopTemplate(desktopTemplate);
+  rootEl.dataset.template = tpl;
+  const s = document.documentElement.style;
+
+  if (isChronoTemplate(tpl)) {
+    const isSilver = tpl === "chrono-silver";
+    rootEl.dataset.material = tpl;
+    rootEl.dataset.dark = isSilver ? "false" : "true";
+    rootEl.dataset.ink = isSilver ? "dark" : "light";
+    s.setProperty("--desk-text-shadow", "none");
+    s.setProperty("--desk-blur", "20px");
+    if (isSilver) {
+      s.setProperty("--desk-ink-primary", "#16191F");
+      s.setProperty("--desk-ink-body", "#242933");
+      s.setProperty("--desk-ink-muted", "#5F6673");
+      s.setProperty("--desk-well", "rgba(20, 24, 32, 0.045)");
+      s.setProperty("--desk-cell-bg", "rgba(255, 255, 255, 0.72)");
+      s.setProperty("--desk-modal-bg", "rgba(250, 251, 249, 0.97)");
+      s.setProperty("--desk-modal-ink", "#16191F");
+      s.setProperty("--desk-modal-muted", "#5F6673");
+      s.setProperty("--desk-modal-well", "rgba(20, 24, 32, 0.045)");
+      s.setProperty("--desk-modal-well-hover", "rgba(166, 120, 60, 0.13)");
+      s.setProperty("--desk-outer-ring", "rgba(20, 24, 32, 0.14)");
+      s.setProperty("--desk-rim", "rgba(255, 255, 255, 0.96)");
+      s.setProperty("--desk-accent", "#A6783C");
+    } else {
+      s.setProperty("--desk-ink-primary", "#F4F2ED");
+      s.setProperty("--desk-ink-body", "#E5E2DB");
+      s.setProperty("--desk-ink-muted", "#949BA8");
+      s.setProperty("--desk-well", "rgba(255, 255, 255, 0.045)");
+      s.setProperty("--desk-cell-bg", "rgba(255, 255, 255, 0.05)");
+      s.setProperty("--desk-modal-bg", "rgba(16, 20, 28, 0.96)");
+      s.setProperty("--desk-modal-ink", "#F4F2ED");
+      s.setProperty("--desk-modal-muted", "#949BA8");
+      s.setProperty("--desk-modal-well", "rgba(255, 255, 255, 0.055)");
+      s.setProperty("--desk-modal-well-hover", "rgba(222, 185, 130, 0.16)");
+      s.setProperty("--desk-outer-ring", "rgba(222, 185, 130, 0.28)");
+      s.setProperty("--desk-rim", "rgba(255, 255, 255, 0.16)");
+      s.setProperty("--desk-accent", "#DEB982");
+    }
+    return;
+  }
+
   const isTransparent = !desktopMaterial || desktopMaterial === "transparent";
   rootEl.dataset.material = isTransparent ? "transparent" : desktopMaterial;
   rootEl.dataset.ink = transparentInk === "dark" ? "dark" : "light";
-
-  const s = document.documentElement.style;
+  s.setProperty("--desk-accent", "#0A84FF");
   if (isTransparent) {
     const darkInk = transparentInk === "dark";
     rootEl.dataset.dark = darkInk ? "false" : "true";
@@ -160,6 +206,7 @@ export async function bootDesktopCanvas() {
     isDesktopOccluded: false,
     sessionInteractive: true,
     lastFilmstripSig: "",
+    lastChronoFilmSig: "",
 
     folderPreviews: {},
     openFolderId: null,
@@ -294,9 +341,96 @@ export async function bootDesktopCanvas() {
     motionTimer = setTimeout(onTimer, 32);
   }
 
+  function applyChronoImageAspect(img) {
+    if (!img || !img.closest) return;
+    const box = img.closest(".chrono-photo-box");
+    if (!box || box.dataset.fitMode !== "natural") return;
+    const nw = Number(img.naturalWidth) || 0;
+    const nh = Number(img.naturalHeight) || 0;
+    if (nw <= 0 || nh <= 0) return;
+    const ratio = Math.max(0.62, Math.min(1.58, nw / nh));
+    box.style.setProperty("--chrono-aspect", ratio.toFixed(4));
+    for (const tr of tracks) tr.halfWidth = 0;
+  }
+
   function syncFilmstripLayer() {
     if (!filmRootEl) return;
-    const fsCfg = state.config?.desktop?.filmstrip || null;
+    const desk = state.config?.desktop || {};
+    const tpl = normalizeDesktopTemplate(desk.template);
+    const fsCfg = desk.filmstrip || null;
+
+    if (isChronoTemplate(tpl)) {
+      rootEl.dataset.filmActive = "false";
+      rootEl.dataset.atmo = "default";
+      if (state.lastFilmstripSig !== "off-chrono") {
+        state.lastFilmstripSig = "off-chrono";
+        filmRootEl.innerHTML = "";
+      }
+
+      const shouldPause =
+        Boolean(fsCfg?.paused) ||
+        !state.sessionInteractive ||
+        (fsCfg?.pauseOnFullscreen !== false && state.isFullscreen);
+      const pauseValue = shouldPause ? "true" : "false";
+      if (filmRootEl.dataset.paused !== pauseValue) filmRootEl.dataset.paused = pauseValue;
+
+      const chronoMount = document.getElementById("chrono-film-mount");
+      if (!chronoMount) {
+        stopFilmstripMotion();
+        tracks = [];
+        return;
+      }
+      chronoMount.dataset.paused = pauseValue;
+      chronoMount.dataset.clockDriven = "true";
+
+      const locale = getLocale();
+      const fitMode = fsCfg?.fitMode === "portrait" ? "portrait" : "natural";
+      const reverse = Boolean(fsCfg?.reverse);
+      const chronoSig = JSON.stringify({
+        fit: fitMode,
+        rev: reverse,
+        p: (fsCfg?.photos || []).map((x) => x?.fileName || x?.url || ""),
+      });
+
+      if (chronoSig !== state.lastChronoFilmSig || !chronoMount.querySelector(".chrono-film-track")) {
+        state.lastChronoFilmSig = chronoSig;
+        stopFilmstripMotion();
+        motionClock = createFilmstripMotionClock();
+        chronoMount.innerHTML = buildChronoFilmstripHtml(
+          fsCfg || {},
+          state.filmstripBaseUrl,
+          locale,
+          shouldPause,
+        );
+        tracks = Array.from(chronoMount.querySelectorAll(".film-track")).map((el) => {
+          const direction = el.dataset.filmDir === "right" ? "right" : "left";
+          return {
+            el,
+            direction,
+            duration: Math.max(12, Number(el.dataset.filmDur) || 44),
+            halfWidth: el.scrollWidth / 2,
+            phase: direction === "right" ? 0.5 : 0,
+          };
+        });
+        if (fitMode === "natural") {
+          for (const img of chronoMount.querySelectorAll("img.chrono-photo-img")) {
+            if (img.complete && img.naturalWidth > 0) applyChronoImageAspect(img);
+          }
+        }
+      } else {
+        const curBar = chronoMount.querySelector(".chrono-gate-bar");
+        if (curBar) {
+          curBar.outerHTML = buildChronoFilmstripHeaderHtml(fsCfg || {}, locale, shouldPause);
+        }
+      }
+
+      motionClock.setRate(performance.now(), fsCfg?.speed);
+      if (shouldPause) stopFilmstripMotion();
+      else startFilmstripMotion();
+      return;
+    }
+
+    state.lastChronoFilmSig = "";
     const isActive = Boolean(fsCfg?.enabled && Array.isArray(fsCfg.photos) && fsCfg.photos.length > 0);
     const activeAtmo = isActive ? (fsCfg?.atmosphere || "default") : "default";
     rootEl.dataset.filmActive = isActive ? "true" : "false";
@@ -899,13 +1033,284 @@ export async function bootDesktopCanvas() {
     `;
   }
 
+  function renderChronoDeckHtml() {
+    const locale = getLocale();
+    const desk = state.config?.desktop || {};
+    const folders = desk.folders || [];
+    const showCal = desk.showCalendar !== false;
+    const showClock = desk.showClock !== false;
+
+    const favFolder = folders.find((f) => f.kind === "fav-apps") || null;
+    const allFolder = folders.find((f) => f.kind === "all-apps") || null;
+    const collectionFolders = folders.filter((f) => f.kind !== "fav-apps" && f.kind !== "all-apps");
+
+    // 1. Left Column: Calendar
+    let calColumnHtml = "";
+    if (showCal) {
+      const importantDays = desk.importantDays || [];
+      const grid = buildCalendarGrid(state.calYear, state.calMonth, new Date());
+      const upcoming = computeUpcomingDays(importantDays, new Date()).slice(0, 3);
+      const dows =
+        locale === "zh-CN"
+          ? ["一", "二", "三", "四", "五", "六", "日"]
+          : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const monthTitle =
+        locale === "zh-CN"
+          ? `${grid.year}年${grid.monthIndex + 1}月`
+          : new Date(grid.year, grid.monthIndex, 1).toLocaleDateString("en-US", {
+              month: "long",
+              year: "numeric",
+            });
+      const upcomingHtml =
+        upcoming.length === 0
+          ? ""
+          : `<div class="chrono-cal-events">
+              ${upcoming
+                .map((ev) => {
+                  const badge =
+                    ev.diffDays === 0
+                      ? t(locale, "importantToday")
+                      : ev.diffDays > 0
+                        ? t(locale, "importantDaysLeft", { n: ev.diffDays })
+                        : t(locale, "importantDaysAgo", { n: Math.abs(ev.diffDays) });
+                  return `
+                    <div class="chrono-ev-chip">
+                      <span class="cal-event-left">
+                        <span class="cal-event-ico">${esc(ev.icon || "⭐")}</span>
+                        <span class="cal-event-title">${esc(ev.title)}</span>
+                      </span>
+                      <span class="cal-event-right">
+                        <span class="cal-event-badge" style="--ev-color:${esc(ev.color || "#E83E5C")}">${esc(badge)}</span>
+                        <button type="button" class="cal-event-del" data-act="delete-event" data-ev-id="${esc(ev.id)}" title="Delete">×</button>
+                      </span>
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>`;
+
+      calColumnHtml = `
+        <section class="chrono-panel chrono-cal-panel" aria-label="Calendar">
+          <div class="chrono-cal-head">
+            <span class="chrono-panel-title">${esc(monthTitle)}</span>
+            <div class="chrono-cal-actions">
+              <div class="chrono-cal-nav-group">
+                <button type="button" class="chrono-cal-nav-btn" data-act="cal-prev" aria-label="Previous month">‹</button>
+                <button type="button" class="chrono-cal-nav-btn chrono-cal-today" data-act="cal-today">${esc(t(locale, "desktopToday"))}</button>
+                <button type="button" class="chrono-cal-nav-btn" data-act="cal-next" aria-label="Next month">›</button>
+              </div>
+              <button type="button" class="chrono-brass-btn" data-act="open-event-modal">${esc(t(locale, "addImportantDay"))}</button>
+            </div>
+          </div>
+          <div class="chrono-cal-grid">
+            ${dows.map((d, idx) => `<div class="chrono-cal-dow" data-weekend="${idx >= 5}">${d}</div>`).join("")}
+            ${grid.cells
+              .map((c) => {
+                const iso = formatIsoDate(c.year, c.month, c.day);
+                const evs = getEventsForDate(importantDays, c.year, c.month, c.day);
+                const tip = evs.map((e) => `${e.icon || "⭐"} ${e.title}`).join(" · ");
+                const dotColor = evs[0]?.color || "";
+                return `
+                  <button
+                    type="button"
+                    class="chrono-cal-cell"
+                    data-act="pick-cal-date"
+                    data-date="${iso}"
+                    data-muted="${!c.inMonth}"
+                    data-weekend="${c.isWeekend}"
+                    data-today="${c.isToday}"
+                    data-has-event="${evs.length > 0}"
+                    title="${esc(tip)}"
+                  >
+                    <span>${c.day}</span>
+                    ${evs.length > 0 ? `<span class="chrono-cal-dot" ${dotColor ? `style="background:${esc(dotColor)}"` : ""}></span>` : ""}
+                  </button>
+                `;
+              })
+              .join("")}
+          </div>
+          ${upcomingHtml}
+        </section>
+      `;
+    }
+
+    // 2. Center Column: Sculpted Clock + Love Timer + Smart Collections & Custom Folders
+    let clockHtml = "";
+    if (showClock) {
+      const { hh, mm, dateStr } = formatClock();
+      const customFont = String(desk.clockFont || "").trim();
+      const clockFontStack = customFont
+        ? resolveClockFontStack("liquid-glass", customFont)
+        : '"Bahnschrift", "Segoe UI Variable Display", "DIN Alternate", sans-serif';
+      document.documentElement.style.setProperty("--lumina-clock-font", clockFontStack);
+
+      const secPct = ((new Date().getSeconds() / 59) * 100).toFixed(2);
+      const lt = desk.loveTimer;
+      let loveHtml = "";
+      if (lt?.enabled && lt.startIso) {
+        const elapsed = computeLoveElapsed(lt.startIso, new Date(), locale);
+        if (elapsed.valid) {
+          const label = lt.label || t(locale, "loveTimerLabel");
+          const suffix = t(locale, "loveDaySuffix");
+          const rightSeg = lt.mode === "minimal" ? elapsed.sinceText : elapsed.hmsText;
+          loveHtml = `
+            <div class="chrono-love-pill" id="clock-love-ribbon">
+              <span class="chrono-love-dot" aria-hidden="true"></span>
+              <span class="chrono-love-main">
+                <span>${esc(label)}</span>
+                <strong class="chrono-love-days" id="love-days-val">${elapsed.days}</strong>
+                <span>${esc(suffix)}</span>
+              </span>
+              <span class="chrono-love-sep" aria-hidden="true"></span>
+              <span class="chrono-love-hms" id="love-hms-val">${esc(rightSeg)}</span>
+            </div>
+          `;
+        }
+      }
+      const nearest = computeUpcomingDays(desk.importantDays || [], new Date()).find((e) => e.diffDays >= 0);
+      const nearestHtml = nearest
+        ? `<div class="chrono-anniv-pill">${esc(nearest.icon || "⭐")} ${esc(nearest.title)} · ${esc(
+            nearest.diffDays === 0 ? t(locale, "importantToday") : t(locale, "importantDaysLeft", { n: nearest.diffDays }),
+          )}</div>`
+        : "";
+
+      clockHtml = `
+        <section class="chrono-panel chrono-clock-panel" aria-label="Clock">
+          <div class="chrono-clock-hero">
+            <div id="clock-time-val" class="chrono-clock-digits">
+              <span id="clock-hh-val">${hh}</span><span class="chrono-clock-colon">:</span><span id="clock-mm-val">${mm}</span>
+            </div>
+            <div id="clock-date-val" class="chrono-clock-date">${esc(dateStr)}</div>
+          </div>
+          <div class="chrono-sec-rail" aria-hidden="true">
+            <div id="chrono-sec-bar" class="chrono-sec-fill" style="width:${secPct}%"></div>
+          </div>
+          ${loveHtml}
+          ${nearestHtml}
+        </section>
+      `;
+    }
+
+    const collectionCardsHtml = collectionFolders
+      .map((f) => {
+        const isSmart = f.kind === "smart-folders" || f.kind === "smart-word" || f.kind === "smart-pdf";
+        if (isSmart) {
+          const heroSvg =
+            f.kind === "smart-word"
+              ? renderFileTypeSvg("word-hero", "a.docx")
+              : f.kind === "smart-pdf"
+                ? renderFileTypeSvg("pdf-hero", "a.pdf")
+                : renderFileTypeSvg("folder", "");
+          return `
+            <button type="button" class="chrono-panel chrono-drawer-card" data-act="open-folder" data-id="${esc(f.id)}">
+              <span class="chrono-drawer-icon">${heroSvg}</span>
+              <span class="chrono-drawer-title">${esc(f.title)}</span>
+            </button>
+          `;
+        }
+        const previewItems =
+          f.kind === "apps"
+            ? (f.apps || []).map((a) => ({
+                name: a.name,
+                isDirectory: false,
+                isApp: true,
+                iconDataUri: a.iconDataUri || "",
+              }))
+            : state.folderPreviews[f.id] || [];
+        const firstItem = previewItems[0];
+        const ico = firstItem ? renderEntryIcon(firstItem) : renderFileTypeSvg("folder", "");
+        return `
+          <button type="button" class="chrono-panel chrono-drawer-card" data-act="open-folder" data-id="${esc(f.id)}">
+            <span class="chrono-drawer-icon">${ico}</span>
+            <span class="chrono-drawer-title">${esc(f.title)}</span>
+          </button>
+        `;
+      })
+      .join("");
+
+    const centerColHtml = `
+      <div class="chrono-col chrono-col-center">
+        ${clockHtml}
+        ${collectionFolders.length > 0 ? `<div class="chrono-collections-grid" data-dense="${collectionFolders.length > 3 ? "true" : "false"}">${collectionCardsHtml}</div>` : ""}
+      </div>
+    `;
+
+    // 3. Right Column: Favorite Apps (3x2) + All Apps Preview (4x2)
+    let favCardHtml = "";
+    if (favFolder) {
+      const apps = Array.isArray(favFolder.apps) ? favFolder.apps : [];
+      favCardHtml = `
+        <section class="chrono-panel chrono-apps-panel chrono-fav-panel" aria-label="${esc(favFolder.title || t(locale, "favAppsTitle"))}">
+          <div class="chrono-card-head">
+            <span class="chrono-card-title">${esc(favFolder.title || t(locale, "favAppsTitle"))}</span>
+            <button type="button" class="chrono-icon-btn" data-act="open-folder" data-id="${esc(favFolder.id)}" title="${esc(t(locale, "desktopAddApp"))}">+</button>
+          </div>
+          <div class="chrono-fav-grid">
+            ${apps
+              .slice(0, 6)
+              .map(
+                (app) => `
+                  <button type="button" class="chrono-app-bay" data-act="launch-fav-app" data-path="${esc(app.targetPath)}" title="${esc(app.name)}">
+                    <span class="chrono-app-ico">${renderEntryIcon({ name: app.name, isDirectory: false, isApp: true, iconDataUri: app.iconDataUri })}</span>
+                    <span class="chrono-app-name">${esc(app.name)}</span>
+                  </button>
+                `,
+              )
+              .join("")}
+          </div>
+        </section>
+      `;
+    }
+
+    let allCardHtml = "";
+    if (allFolder) {
+      const previewApps = (state.folderPreviews[allFolder.id] || []).slice(0, 8);
+      allCardHtml = `
+        <section class="chrono-panel chrono-apps-panel chrono-all-panel" aria-label="${esc(allFolder.title || t(locale, "allAppsTitle"))}">
+          <div class="chrono-card-head">
+            <span class="chrono-card-title">${esc(allFolder.title || t(locale, "allAppsTitle"))}</span>
+            <button type="button" class="chrono-brass-pill" data-act="open-folder" data-id="${esc(allFolder.id)}">${esc(t(locale, "allAppsOpenAll"))} ›</button>
+          </div>
+          <div class="chrono-all-grid">
+            ${previewApps
+              .map(
+                (app) => `
+                  <button type="button" class="chrono-app-bay chrono-app-bay-sm" data-act="launch-fav-app" data-path="${esc(app.fullPath)}" title="${esc(app.name)}">
+                    <span class="chrono-app-ico chrono-app-ico-sm">${renderEntryIcon({ ...app, isApp: true })}</span>
+                    <span class="chrono-app-name chrono-app-name-sm">${esc(app.name)}</span>
+                  </button>
+                `,
+              )
+              .join("")}
+          </div>
+        </section>
+      `;
+    }
+
+    const rightColHtml =
+      favCardHtml || allCardHtml
+        ? `<div class="chrono-col chrono-col-right">${favCardHtml}${allCardHtml}</div>`
+        : "";
+
+    const colsClass = showCal && rightColHtml
+      ? "chrono-deck"
+      : !showCal && rightColHtml
+        ? "chrono-deck chrono-deck-no-cal"
+        : showCal
+          ? "chrono-deck chrono-deck-no-right"
+          : "chrono-deck chrono-deck-center-only";
+
+    return `<div class="${colsClass}">${calColumnHtml}${centerColHtml}${rightColHtml}</div>`;
+  }
+
   function renderContextMenuHtml() {
     if (!state.ctxMenu) return "";
     const locale = getLocale();
+    const isChrono = isChronoTemplate(state.config?.desktop?.template);
     const isLocked = Boolean(state.config?.desktop?.locked);
     const { w, h } = getViewport();
     const menuW = 236;
-    const menuH = 342;
+    const menuH = isChrono ? 286 : 342;
     const left = Math.max(12, Math.min(w - menuW - 12, state.ctxMenu.x));
     const top = Math.max(48, Math.min(h - menuH - 12, state.ctxMenu.y));
 
@@ -932,6 +1337,7 @@ export async function bootDesktopCanvas() {
           <span class="desk-ctx-ico">🎞</span>
           <span>${esc(t(locale, "desktopNewPptItem"))}</span>
         </button>
+        ${isChrono ? "" : `
         <div class="desk-ctx-sep"></div>
         <button type="button" class="desk-ctx-item" data-act="ctx-toggle-lock">
           <span class="desk-ctx-ico">${isLocked ? "🔓" : "🔒"}</span>
@@ -940,13 +1346,13 @@ export async function bootDesktopCanvas() {
         <button type="button" class="desk-ctx-item" data-act="ctx-reset-layout">
           <span class="desk-ctx-ico">↺</span>
           <span>${esc(t(locale, "desktopResetLayout"))}</span>
-        </button>
+        </button>`}
         <div class="desk-ctx-sep"></div>
         <button type="button" class="desk-ctx-item" data-act="ctx-film-add">
           <span class="desk-ctx-ico">🎞</span>
           <span>${esc(t(locale, "filmAddMenu"))}</span>
         </button>
-        ${state.config?.desktop?.filmstrip?.enabled ? `
+        ${isChrono || state.config?.desktop?.filmstrip?.enabled ? `
         <button type="button" class="desk-ctx-item" data-act="ctx-film-pause">
           <span class="desk-ctx-ico">${state.config?.desktop?.filmstrip?.paused ? "▶" : "⏸"}</span>
           <span>${esc(t(locale, state.config?.desktop?.filmstrip?.paused ? "filmResumeMenu" : "filmPauseMenu"))}</span>
@@ -994,17 +1400,56 @@ export async function bootDesktopCanvas() {
 
   function render() {
     applyGlobalUiFont(state.config?.appearance?.uiFont || "");
-    const fsCfg = state.config?.desktop?.filmstrip;
+    const desk = state.config?.desktop || {};
+    const tpl = normalizeDesktopTemplate(desk.template);
+    const fsCfg = desk.filmstrip;
+
+    if (isChronoTemplate(tpl)) {
+      applyDesktopTheme(
+        rootEl,
+        state.config?.appearance?.desktopMaterial || "transparent",
+        "light",
+        tpl,
+      );
+      rootEl.dataset.locked = "true";
+      if (rootEl.dataset.renderedMode !== "chrono") {
+        rootEl.dataset.renderedMode = "chrono";
+        state.lastChronoFilmSig = "";
+        rootEl.innerHTML = `
+          <div class="chrono-shell">
+            <section id="chrono-film-mount" class="chrono-cinema-gate" aria-label="35mm Filmstrip"></section>
+            <div id="chrono-deck-mount" class="chrono-deck-mount"></div>
+          </div>
+          <div id="chrono-overlays-mount"></div>
+        `;
+      }
+      syncFilmstripLayer();
+      const deckMount = document.getElementById("chrono-deck-mount");
+      if (deckMount) deckMount.innerHTML = renderChronoDeckHtml();
+      const overlaysMount = document.getElementById("chrono-overlays-mount");
+      if (overlaysMount) {
+        overlaysMount.innerHTML = `
+          ${renderExpandedModalHtml()}
+          ${renderContextMenuHtml()}
+          ${renderFileContextMenuHtml()}
+          ${renderToastHtml()}
+        `;
+      }
+      return;
+    }
+
+    delete rootEl.dataset.renderedMode;
     const effectiveInk =
       fsCfg?.enabled && (fsCfg.style === "B" || isBrightAtmosphere(fsCfg.atmosphere))
         ? "dark"
-        : state.config?.desktop?.transparentInk || "light";
+        : desk.transparentInk || "light";
     applyDesktopTheme(
       rootEl,
       state.config?.appearance?.desktopMaterial || "transparent",
       effectiveInk,
+      tpl,
     );
-    rootEl.dataset.locked = state.config?.desktop?.locked ? "true" : "false";
+    rootEl.dataset.locked = desk.locked ? "true" : "false";
     syncFilmstripLayer();
 
     rootEl.innerHTML = `
@@ -1204,6 +1649,13 @@ export async function bootDesktopCanvas() {
   let activeInteraction = null;
   let fileDragCand = null;
 
+  rootEl.addEventListener("load", (ev) => {
+    const img = ev.target;
+    if (img && img.classList && img.classList.contains("chrono-photo-img")) {
+      applyChronoImageAspect(img);
+    }
+  }, true);
+
   rootEl.addEventListener("dragstart", (ev) => {
     if (ev.target.closest(".folder-entry-btn")) {
       ev.preventDefault();
@@ -1235,7 +1687,7 @@ export async function bootDesktopCanvas() {
       }
     }
 
-    if (ev.button !== 0 || state.openFolderId || state.eventModalOpen || state.createModal || state.config?.desktop?.locked) return;
+    if (ev.button !== 0 || state.openFolderId || state.eventModalOpen || state.createModal || state.config?.desktop?.locked || isChronoTemplate(state.config?.desktop?.template)) return;
     if (ev.target.closest(".cal-btn, .cal-cell, .cal-event-del, .fav-app-tile, .desk-ctx-menu")) return;
 
     const widgetEl = ev.target.closest(".desktop-widget");
@@ -1508,6 +1960,26 @@ export async function bootDesktopCanvas() {
       saveDesktopSection({ filmstrip: { ...curFs, paused: !curFs.paused } });
       render();
       return;
+    } else if (act === "chrono-toggle-fit") {
+      ev.stopPropagation();
+      const curFs = state.config?.desktop?.filmstrip || {};
+      const nextFit = curFs.fitMode === "portrait" ? "natural" : "portrait";
+      saveDesktopSection({ filmstrip: { ...curFs, fitMode: nextFit } });
+      showToast(t(getLocale(), nextFit === "portrait" ? "chronoFilmFitPortraitToast" : "chronoFilmFitNaturalToast"));
+      return;
+    } else if (act === "chrono-set-speed") {
+      ev.stopPropagation();
+      const sp = Math.max(0.4, Math.min(2.2, Number(actEl.dataset.speed) || 1.0));
+      const curFs = state.config?.desktop?.filmstrip || {};
+      saveDesktopSection({ filmstrip: { ...curFs, speed: sp, paused: false } });
+      render();
+      return;
+    } else if (act === "chrono-flip-dir") {
+      ev.stopPropagation();
+      const curFs = state.config?.desktop?.filmstrip || {};
+      saveDesktopSection({ filmstrip: { ...curFs, reverse: !curFs.reverse, paused: false } });
+      render();
+      return;
     } else if (act === "ctx-open-settings") {
       ev.stopPropagation();
       state.ctxMenu = null;
@@ -1727,6 +2199,7 @@ export async function bootDesktopCanvas() {
   });
 
   window.addEventListener("resize", () => {
+    for (const tr of tracks) tr.halfWidth = 0;
     if (!state.openFolderId && !state.eventModalOpen) render();
   });
 
@@ -1739,6 +2212,10 @@ export async function bootDesktopCanvas() {
       if (hhEl.textContent !== hh) hhEl.textContent = hh;
       if (mmEl.textContent !== mm) mmEl.textContent = mm;
       if (dEl.textContent !== dateStr) dEl.textContent = dateStr;
+    }
+    const secBar = document.getElementById("chrono-sec-bar");
+    if (secBar) {
+      secBar.style.width = `${((new Date().getSeconds() / 59) * 100).toFixed(2)}%`;
     }
     const lt = state.config?.desktop?.loveTimer;
     if (lt?.enabled && lt.startIso) {

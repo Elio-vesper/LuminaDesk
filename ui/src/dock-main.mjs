@@ -1,4 +1,4 @@
-import { applyGlobalUiFont } from "./desktop-filmstrip.mjs";
+import { applyGlobalUiFont, normalizeDesktopTemplate } from "./desktop-filmstrip.mjs";
 import { resolveLocale, t } from "./i18n.mjs";
 import { MATERIAL_PRESETS, computeMaterialTokens } from "./theme-engine.mjs";
 
@@ -30,7 +30,40 @@ function esc(v) {
     .replace(/'/g, "&#39;");
 }
 
-function applyDockTheme(desktopMaterial) {
+function applyDockTheme(desktopMaterial, desktopTemplate = "classic") {
+  const tpl = normalizeDesktopTemplate(desktopTemplate);
+  const s = document.documentElement.style;
+  if (tpl === "chrono-obsidian") {
+    s.setProperty("--dock-bg", "linear-gradient(180deg, rgba(30, 36, 48, 0.86) 0%, rgba(16, 20, 28, 0.92) 100%)");
+    s.setProperty("--dock-sheet-bg", "rgba(18, 22, 30, 0.95)");
+    s.setProperty("--dock-border", "rgba(222, 185, 130, 0.28)");
+    s.setProperty("--dock-rim", "rgba(255, 255, 255, 0.20)");
+    s.setProperty("--dock-div", "rgba(255, 255, 255, 0.14)");
+    s.setProperty("--dock-ink", "#F4F2ED");
+    s.setProperty("--dock-muted", "#949BA8");
+    s.setProperty("--dock-well", "rgba(255, 255, 255, 0.055)");
+    s.setProperty("--dock-well-hover", "rgba(222, 185, 130, 0.14)");
+    s.setProperty("--dock-dot", "#DEB982");
+    s.setProperty("--dock-tip-bg", "rgba(15, 18, 26, 0.94)");
+    s.setProperty("--dock-tip-ink", "#F4F2ED");
+    return;
+  }
+  if (tpl === "chrono-silver") {
+    s.setProperty("--dock-bg", "linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(240, 242, 246, 0.84) 100%)");
+    s.setProperty("--dock-sheet-bg", "rgba(252, 252, 250, 0.96)");
+    s.setProperty("--dock-border", "rgba(20, 24, 32, 0.14)");
+    s.setProperty("--dock-rim", "rgba(255, 255, 255, 0.96)");
+    s.setProperty("--dock-div", "rgba(20, 24, 32, 0.14)");
+    s.setProperty("--dock-ink", "#16191F");
+    s.setProperty("--dock-muted", "#5F6673");
+    s.setProperty("--dock-well", "rgba(20, 24, 32, 0.045)");
+    s.setProperty("--dock-well-hover", "rgba(166, 120, 60, 0.12)");
+    s.setProperty("--dock-dot", "#A6783C");
+    s.setProperty("--dock-tip-bg", "rgba(255, 255, 255, 0.96)");
+    s.setProperty("--dock-tip-ink", "#16191F");
+    return;
+  }
+
   const effective =
     !desktopMaterial || desktopMaterial === "transparent" ? "pearl" : desktopMaterial;
   const preset = MATERIAL_PRESETS[effective] || MATERIAL_PRESETS.pearl;
@@ -38,7 +71,6 @@ function applyDockTheme(desktopMaterial) {
     { material: preset.id, tintHex: preset.defaultHex, opacity: preset.defaultOpacity },
     false,
   );
-  const s = document.documentElement.style;
   if (!tokens.isLightSurface) {
     s.setProperty("--dock-bg", preset.id === "obsidian" ? "rgba(10, 12, 18, 0.88)" : "rgba(18, 24, 36, 0.74)");
     s.setProperty("--dock-sheet-bg", "rgba(14, 19, 30, 0.92)");
@@ -50,6 +82,8 @@ function applyDockTheme(desktopMaterial) {
     s.setProperty("--dock-well", "rgba(255, 255, 255, 0.08)");
     s.setProperty("--dock-well-hover", "rgba(255, 255, 255, 0.15)");
     s.setProperty("--dock-dot", "#38BDF8");
+    s.setProperty("--dock-tip-bg", "rgba(15, 23, 42, 0.86)");
+    s.setProperty("--dock-tip-ink", "#F8FAFC");
   } else {
     s.setProperty("--dock-bg", "rgba(246, 249, 253, 0.74)");
     s.setProperty("--dock-sheet-bg", "rgba(249, 251, 255, 0.93)");
@@ -61,6 +95,8 @@ function applyDockTheme(desktopMaterial) {
     s.setProperty("--dock-well", "rgba(15, 23, 42, 0.055)");
     s.setProperty("--dock-well-hover", "rgba(15, 23, 42, 0.105)");
     s.setProperty("--dock-dot", "#007AFF");
+    s.setProperty("--dock-tip-bg", "rgba(15, 23, 42, 0.86)");
+    s.setProperty("--dock-tip-ink", "#F8FAFC");
   }
 }
 
@@ -121,7 +157,7 @@ export async function bootDock() {
   let seq = 3000;
   const pending = new Map();
   const launches = createDockLaunchController(callHost, syncLaunchStatus);
-  let lastFont, lastMaterial;
+  let lastFont, lastMaterial, lastTemplate;
 
   function launchLabels(locale) {
     return locale.startsWith("zh")
@@ -145,6 +181,7 @@ export async function bootDock() {
 
   function configVisualKey(config) {
     return JSON.stringify([config?.appearance?.uiFont || "", config?.appearance?.desktopMaterial || "transparent",
+      normalizeDesktopTemplate(config?.desktop?.template),
       config?.ui?.language || "auto", config?.modules?.showDockStart !== false]);
   }
   if (window.chrome?.webview) {
@@ -329,13 +366,15 @@ export async function bootDock() {
     const locale = getLocale();
     const font = state.config?.appearance?.uiFont || "";
     const material = state.config?.appearance?.desktopMaterial || "transparent";
+    const template = normalizeDesktopTemplate(state.config?.desktop?.template);
     if (font !== lastFont) {
       applyGlobalUiFont(font);
       lastFont = font;
     }
-    if (material !== lastMaterial) {
-      applyDockTheme(material);
+    if (material !== lastMaterial || template !== lastTemplate) {
+      applyDockTheme(material, template);
       lastMaterial = material;
+      lastTemplate = template;
     }
     const showStart = state.config?.modules?.showDockStart !== false;
     const pinned = state.items.filter((i) => i.pinned);

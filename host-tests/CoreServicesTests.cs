@@ -365,4 +365,38 @@ public class CoreServicesTests
             if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
         }
     }
+
+    [Fact]
+    public void ConfigStore_DefaultsDesktopTemplateToClassicAndPreservesChronoTemplates()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luminadesk-tpl-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(dir, "config.json");
+            var store = new ConfigStore(path);
+
+            var fresh = store.LoadOrCreateDefault("zh-CN");
+            Assert.Equal("classic", fresh["desktop"]?["template"]?.GetValue<string>());
+            Assert.Equal("natural", fresh["desktop"]?["filmstrip"]?["fitMode"]?.GetValue<string>());
+            Assert.False(fresh["desktop"]?["filmstrip"]?["reverse"]?.GetValue<bool>() ?? true);
+
+            // Legacy config missing template / fitMode / reverse upgrades cleanly to classic defaults
+            store.SaveAtomic("""{"version":2,"desktop":{"showClock":true,"filmstrip":{"enabled":false,"photos":[]}}}""");
+            var upgraded = store.LoadOrCreateDefault("en-US");
+            Assert.Equal("classic", upgraded["desktop"]?["template"]?.GetValue<string>());
+            Assert.Equal("natural", upgraded["desktop"]?["filmstrip"]?["fitMode"]?.GetValue<string>());
+            Assert.False(upgraded["desktop"]?["filmstrip"]?["reverse"]?.GetValue<bool>() ?? true);
+
+            // Chrono-Atelier selection survives persistence round-trip
+            store.SaveAtomic("""{"version":2,"desktop":{"template":"chrono-obsidian","filmstrip":{"fitMode":"portrait","reverse":true,"photos":[]}}}""");
+            var chrono = store.LoadOrCreateDefault("zh-CN");
+            Assert.Equal("chrono-obsidian", chrono["desktop"]?["template"]?.GetValue<string>());
+            Assert.Equal("portrait", chrono["desktop"]?["filmstrip"]?["fitMode"]?.GetValue<string>());
+            Assert.True(chrono["desktop"]?["filmstrip"]?["reverse"]?.GetValue<bool>() ?? false);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }
